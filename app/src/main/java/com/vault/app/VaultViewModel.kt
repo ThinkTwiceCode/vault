@@ -285,6 +285,14 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             onComplete(Result.failure(IllegalArgumentException("无法重命名该群组")))
             return
         }
+        if (cleanNew == oldName) {
+            onComplete(Result.success(Unit))
+            return
+        }
+        if (cleanNew in _uiState.value.vaultData.groups) {
+            onComplete(Result.failure(IllegalArgumentException("目标群组名称已存在")))
+            return
+        }
         mutateAndPersist(onComplete) { data ->
             val newGroups = data.groups.map { if (it == oldName) cleanNew else it }
             val newItems = data.items.map {
@@ -494,14 +502,21 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             onComplete(Result.failure(IllegalStateException("当前未解锁密码库")))
             return
         }
-        val updatedData = transform(_uiState.value.vaultData)
+        val previousData = _uiState.value.vaultData
+        val updatedData = transform(previousData)
         _uiState.update { it.copy(vaultData = updatedData, isBusy = true) }
 
         viewModelScope.launch(Dispatchers.IO) {
             val result = runCatching {
                 fileManager.saveVault(currentFile, currentPass, updatedData)
             }
-            _uiState.update { it.copy(isBusy = false) }
+            _uiState.update { state ->
+                if (result.isFailure) {
+                    state.copy(vaultData = previousData, isBusy = false)
+                } else {
+                    state.copy(isBusy = false)
+                }
+            }
             withContext(Dispatchers.Main) { onComplete(result) }
         }
     }

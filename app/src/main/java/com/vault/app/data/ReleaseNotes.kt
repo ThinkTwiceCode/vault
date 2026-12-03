@@ -29,12 +29,33 @@ data class AppVersionInfo(
  */
 object ReleaseNotes {
 
-    const val CURRENT_VERSION_NAME = "1.0.1"
+    const val CURRENT_VERSION_NAME = "1.0.2"
     private const val PREFS_NAME = "vault_app_prefs"
     private const val KEY_LAST_SEEN_VERSION_CODE = "last_seen_version_code"
     private const val KEY_LAST_SEEN_VERSION_NAME = "last_seen_version_name"
 
     val versions: List<ReleaseVersionEntry> = listOf(
+        ReleaseVersionEntry(
+            versionName = "1.0.2",
+            releaseDate = "2026-12-03",
+            summary = "移除列表页群组展开遮罩消除分割感，并优化拖拽排序、边缘滚动与校验提示。",
+            sections = listOf(
+                ReleaseSection(
+                    title = "交互与视觉体验优化",
+                    items = listOf(
+                        "列表页悬浮展开群组时移除暗色遮罩层，使用轻量平滑展开卡片消除界面分割感。",
+                        "主搜索框输入时自动收起群组展开面板，点击卡片外部仍可轻量收起。"
+                    )
+                ),
+                ReleaseSection(
+                    title = "群组管理稳定性提升",
+                    items = listOf(
+                        "优化拖拽手柄实时坐标换算与列表边缘连续自动滚动，支持键盘回车快捷提交。",
+                        "完善群组重命名重名校验与对话框内联错误提示，以及持久化失败时的状态回滚。"
+                    )
+                )
+            )
+        ),
         ReleaseVersionEntry(
             versionName = "1.0.1",
             releaseDate = "2026-12-03",

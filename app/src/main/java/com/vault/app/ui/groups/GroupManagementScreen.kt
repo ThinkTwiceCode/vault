@@ -19,6 +19,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
@@ -58,14 +60,17 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.vault.app.data.DEFAULT_GROUP_NAME
 import com.vault.app.data.PasswordItem
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -91,6 +96,7 @@ fun GroupManagementScreen(
     var newGroupName by remember { mutableStateOf("") }
     var renamingGroup by remember { mutableStateOf<String?>(null) }
     var renameInput by remember { mutableStateOf("") }
+    var renameError by remember { mutableStateOf<String?>(null) }
     var deletingGroup by remember { mutableStateOf<String?>(null) }
 
     var localGroups by remember { mutableStateOf(groups) }
@@ -106,8 +112,82 @@ fun GroupManagementScreen(
     val latestLocalGroups by rememberUpdatedState(localGroups)
     val latestOriginalGroups by rememberUpdatedState(groups)
 
-    var listRootRect by remember { mutableStateOf<Rect?>(null) }
-    val handleRects = remember { mutableMapOf<String, Rect>() }
+    var listBoxCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val handleRootRects = remember { mutableMapOf<String, Rect>() }
+
+    fun trySwapDraggedItem(hitKey: String): Boolean {
+        val currentList = latestLocalGroups
+        val currentIndex = currentList.indexOf(hitKey)
+        if (currentIndex == -1) return false
+
+        val visibleInfos = listState.layoutInfo.visibleItemsInfo
+        val draggedInfo = visibleInfos.firstOrNull { it.key == hitKey } ?: return false
+        val draggedCenterY = draggedInfo.offset + draggedInfo.size / 2f + draggingOffsetY
+
+        val targetInfo = when {
+            draggingOffsetY > 0f && currentIndex < currentList.lastIndex -> {
+                visibleInfos
+                    .firstOrNull { it.index == currentIndex + 1 }
+                    ?.takeIf { next -> draggedCenterY > next.offset }
+            }
+            draggingOffsetY < 0f && currentIndex > 0 -> {
+                visibleInfos
+                    .firstOrNull { it.index == currentIndex - 1 }
+                    ?.takeIf { prev -> draggedCenterY < prev.offset + prev.size }
+            }
+            else -> null
+        } ?: return false
+
+        val mutable = currentList.toMutableList()
+        val moved = mutable.removeAt(currentIndex)
+        mutable.add(targetInfo.index, moved)
+        localGroups = mutable
+        draggingOffsetY -= (targetInfo.offset - draggedInfo.offset)
+        return true
+    }
+
+    LaunchedEffect(draggedKey) {
+        val activeKey = draggedKey ?: return@LaunchedEffect
+        while (draggedKey == activeKey) {
+            delay(16L)
+            val layoutInfo = listState.layoutInfo
+            val draggedInfo = layoutInfo.visibleItemsInfo.firstOrNull { it.key == activeKey }
+            if (draggedInfo != null) {
+                val viewportStart = layoutInfo.viewportStartOffset.toFloat()
+                val viewportEnd = layoutInfo.viewportEndOffset.toFloat()
+                val draggedTop = draggedInfo.offset + draggingOffsetY
+                val draggedBottom = draggedTop + draggedInfo.size
+                val edgeZone = 80f
+                val step = when {
+                    draggedBottom > viewportEnd - edgeZone && listState.canScrollForward -> 16f
+                    draggedTop < viewportStart + edgeZone && listState.canScrollBackward -> -16f
+                    else -> 0f
+                }
+                if (step != 0f) {
+                    val scrolled = listState.scrollBy(step)
+                    if (draggedKey == activeKey && scrolled != 0f) {
+                        draggingOffsetY += scrolled
+                        trySwapDraggedItem(activeKey)
+                    }
+                }
+            }
+        }
+    }
+
+    val submitNewGroup: () -> Unit = {
+        val candidate = newGroupName.trim()
+        if (!isBusy && candidate.isNotEmpty()) {
+            onAddGroup(candidate) { res ->
+                res.onSuccess {
+                    newGroupName = ""
+                }.onFailure { err ->
+                    scope.launch {
+                        snackbarHostState.showSnackbar(err.message ?: "添加群组失败")
+                    }
+                }
+            }
+        }
+    }
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -144,22 +224,13 @@ fun GroupManagementScreen(
                     singleLine = true,
                     enabled = !isBusy,
                     shape = RoundedCornerShape(12.dp),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { submitNewGroup() }),
                     modifier = Modifier.weight(1f)
                 )
                 Button(
                     enabled = !isBusy && newGroupName.isNotBlank(),
-                    onClick = {
-                        val candidate = newGroupName.trim()
-                        onAddGroup(candidate) { res ->
-                            res.onSuccess {
-                                newGroupName = ""
-                            }.onFailure { err ->
-                                scope.launch {
-                                    snackbarHostState.showSnackbar(err.message ?: "添加群组失败")
-                                }
-                            }
-                        }
-                    }
+                    onClick = submitNewGroup
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Add,
@@ -189,7 +260,7 @@ fun GroupManagementScreen(
                     .weight(1f)
                     .fillMaxWidth()
                     .onGloballyPositioned { coords ->
-                        listRootRect = coords.boundsInRoot()
+                        listBoxCoords = coords
                     }
                     .pointerInput(Unit) {
                         awaitEachGesture {
@@ -197,8 +268,10 @@ fun GroupManagementScreen(
                                 requireUnconsumed = false,
                                 pass = PointerEventPass.Initial
                             )
-                            val hitKey = handleRects.entries.firstOrNull { (_, rect) ->
-                                rect.contains(down.position)
+                            val coords = listBoxCoords ?: return@awaitEachGesture
+                            val downInRoot = coords.localToRoot(down.position)
+                            val hitKey = handleRootRects.entries.firstOrNull { (_, rect) ->
+                                rect.contains(downInRoot)
                             }?.key ?: return@awaitEachGesture
 
                             down.consume()
@@ -218,57 +291,7 @@ fun GroupManagementScreen(
                                     if (dy != 0f) {
                                         change.consume()
                                         draggingOffsetY += dy
-
-                                        val currentList = latestLocalGroups
-                                        val currentIndex = currentList.indexOf(hitKey)
-                                        if (currentIndex != -1) {
-                                            val visibleInfos = listState.layoutInfo.visibleItemsInfo
-                                            val draggedInfo = visibleInfos.firstOrNull { it.key == hitKey }
-                                            if (draggedInfo != null) {
-                                                val draggedCenterY =
-                                                    draggedInfo.offset + draggedInfo.size / 2f + draggingOffsetY
-                                                val targetInfo = when {
-                                                    dy > 0f && currentIndex < currentList.lastIndex -> {
-                                                        visibleInfos
-                                                            .firstOrNull { it.index == currentIndex + 1 }
-                                                            ?.takeIf { next -> draggedCenterY > next.offset }
-                                                    }
-                                                    dy < 0f && currentIndex > 0 -> {
-                                                        visibleInfos
-                                                            .firstOrNull { it.index == currentIndex - 1 }
-                                                            ?.takeIf { prev -> draggedCenterY < prev.offset + prev.size }
-                                                    }
-                                                    else -> null
-                                                }
-
-                                                if (targetInfo != null) {
-                                                    val mutable = currentList.toMutableList()
-                                                    val moved = mutable.removeAt(currentIndex)
-                                                    mutable.add(targetInfo.index, moved)
-                                                    localGroups = mutable
-                                                    draggingOffsetY -= (targetInfo.offset - draggedInfo.offset)
-                                                }
-
-                                                val viewportStart = listState.layoutInfo.viewportStartOffset.toFloat()
-                                                val viewportEnd = listState.layoutInfo.viewportEndOffset.toFloat()
-                                                val draggedTop = draggedInfo.offset + draggingOffsetY
-                                                val draggedBottom = draggedTop + draggedInfo.size
-                                                val edgeZone = 72f
-                                                val autoScroll = when {
-                                                    draggedBottom > viewportEnd - edgeZone && listState.canScrollForward -> 14f
-                                                    draggedTop < viewportStart + edgeZone && listState.canScrollBackward -> -14f
-                                                    else -> 0f
-                                                }
-                                                if (autoScroll != 0f) {
-                                                    scope.launch {
-                                                        val scrolled = listState.scrollBy(autoScroll)
-                                                        if (draggedKey == hitKey) {
-                                                            draggingOffsetY += scrolled
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
+                                        trySwapDraggedItem(hitKey)
                                     }
                                 }
                             } finally {
@@ -300,7 +323,7 @@ fun GroupManagementScreen(
                         val count = itemCounts[group] ?: 0
 
                         DisposableEffect(group) {
-                            onDispose { handleRects.remove(group) }
+                            onDispose { handleRootRects.remove(group) }
                         }
 
                         Card(
@@ -332,11 +355,7 @@ fun GroupManagementScreen(
                                     modifier = Modifier
                                         .size(44.dp)
                                         .onGloballyPositioned { coords ->
-                                            val root = listRootRect ?: return@onGloballyPositioned
-                                            handleRects[group] = coords.boundsInRoot().translate(
-                                                -root.left,
-                                                -root.top
-                                            )
+                                            handleRootRects[group] = coords.boundsInRoot()
                                         },
                                     contentAlignment = Alignment.Center
                                 ) {
@@ -366,7 +385,8 @@ fun GroupManagementScreen(
                                             style = MaterialTheme.typography.titleSmall,
                                             fontWeight = FontWeight.SemiBold,
                                             maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
                                         )
                                         if (group == DEFAULT_GROUP_NAME) {
                                             Surface(
@@ -380,7 +400,8 @@ fun GroupManagementScreen(
                                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
                                                 )
                                             }
-                                        } else if (index < 5) {
+                                        }
+                                        if (index < 5) {
                                             Surface(
                                                 shape = RoundedCornerShape(4.dp),
                                                 color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
@@ -407,6 +428,7 @@ fun GroupManagementScreen(
                                         onClick = {
                                             renamingGroup = group
                                             renameInput = group
+                                            renameError = null
                                         }
                                     ) {
                                         Icon(
@@ -437,38 +459,61 @@ fun GroupManagementScreen(
 
     val targetRename = renamingGroup
     if (targetRename != null) {
+        val submitRename: () -> Unit = {
+            val candidate = renameInput.trim()
+            if (candidate.isEmpty()) {
+                renameError = "群组名称不能为空"
+            } else {
+                onRenameGroup(targetRename, candidate) { res ->
+                    res.onSuccess {
+                        renamingGroup = null
+                        renameError = null
+                    }.onFailure { err ->
+                        renameError = err.message ?: "重命名失败"
+                    }
+                }
+            }
+        }
         AlertDialog(
-            onDismissRequest = { renamingGroup = null },
+            onDismissRequest = {
+                renamingGroup = null
+                renameError = null
+            },
             title = { Text("重命名群组") },
             text = {
-                OutlinedTextField(
-                    value = renameInput,
-                    onValueChange = { renameInput = it },
-                    singleLine = true,
-                    label = { Text("新名称") },
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(
+                        value = renameInput,
+                        onValueChange = {
+                            renameInput = it
+                            renameError = null
+                        },
+                        singleLine = true,
+                        isError = renameError != null,
+                        label = { Text("新名称") },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { submitRename() }),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (renameError != null) {
+                        Text(
+                            text = renameError.orEmpty(),
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
             },
             confirmButton = {
-                TextButton(
-                    onClick = {
-                        val candidate = renameInput.trim()
-                        if (candidate.isNotEmpty()) {
-                            onRenameGroup(targetRename, candidate) { res ->
-                                res.onSuccess {
-                                    renamingGroup = null
-                                }.onFailure { err ->
-                                    scope.launch {
-                                        snackbarHostState.showSnackbar(err.message ?: "重命名失败")
-                                    }
-                                }
-                            }
-                        }
-                    }
-                ) { Text("保存") }
+                TextButton(onClick = submitRename) { Text("保存") }
             },
             dismissButton = {
-                TextButton(onClick = { renamingGroup = null }) { Text("取消") }
+                TextButton(
+                    onClick = {
+                        renamingGroup = null
+                        renameError = null
+                    }
+                ) { Text("取消") }
             }
         )
     }

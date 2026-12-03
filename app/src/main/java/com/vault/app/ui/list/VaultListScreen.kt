@@ -4,9 +4,13 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -72,7 +76,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -333,8 +336,8 @@ fun VaultListScreen(
                 }
             }
 
-            LaunchedEffect(groups.size) {
-                if (groups.size <= 5) {
+            LaunchedEffect(groups.size, query) {
+                if (groups.size <= 5 || query.isNotEmpty()) {
                     groupOverlayExpanded = false
                     groupSearchQuery = ""
                 }
@@ -469,23 +472,11 @@ fun VaultListScreen(
                     }
                 }
 
-                // In-place floating overlay for expanded groups & group search
+                // Transparent tap-outside catcher (no dark scrim) when expanded
                 if (groupOverlayExpanded) {
-                    val trimmedGroupQuery = groupSearchQuery.trim()
-                    val filteredGroups = remember(groups, trimmedGroupQuery) {
-                        if (trimmedGroupQuery.isEmpty()) {
-                            groups
-                        } else {
-                            groups.filter { it.contains(trimmedGroupQuery, ignoreCase = true) }
-                        }
-                    }
-                    val showAllChip = trimmedGroupQuery.isEmpty() ||
-                        "全部".contains(trimmedGroupQuery, ignoreCase = true)
-
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(Color.Black.copy(alpha = 0.25f))
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
@@ -495,127 +486,29 @@ fun VaultListScreen(
                                 }
                             )
                     )
-
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        tonalElevation = 6.dp,
-                        shadowElevation = 10.dp,
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(
-                            1.dp,
-                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 4.dp)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = {}
-                            )
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                OutlinedTextField(
-                                    value = groupSearchQuery,
-                                    onValueChange = { groupSearchQuery = it },
-                                    placeholder = { Text("搜索群组 (${groups.size})…") },
-                                    singleLine = true,
-                                    shape = RoundedCornerShape(10.dp),
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Filled.Search,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    },
-                                    trailingIcon = {
-                                        if (groupSearchQuery.isNotEmpty()) {
-                                            IconButton(onClick = { groupSearchQuery = "" }) {
-                                                Icon(
-                                                    imageVector = Icons.Filled.Clear,
-                                                    contentDescription = "清空群组搜索"
-                                                )
-                                            }
-                                        }
-                                    },
-                                    modifier = Modifier.weight(1f)
-                                )
-
-                                TextButton(
-                                    onClick = {
-                                        groupOverlayExpanded = false
-                                        groupSearchQuery = ""
-                                    },
-                                    contentPadding = PaddingValues(horizontal = 8.dp)
-                                ) {
-                                    Text("收起", maxLines = 1, softWrap = false)
-                                    Icon(
-                                        imageVector = Icons.Filled.ExpandLess,
-                                        contentDescription = "收起全部群组",
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
-
-                            if (!showAllChip && filteredGroups.isEmpty()) {
-                                Text(
-                                    text = "未找到匹配的群组",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(vertical = 8.dp)
-                                )
-                            } else {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(max = 260.dp)
-                                        .verticalScroll(rememberScrollState())
-                                ) {
-                                    FlowRow(
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        if (showAllChip) {
-                                            FilterChip(
-                                                selected = uiState.selectedGroup == null && query.isEmpty(),
-                                                onClick = {
-                                                    onSearchQueryChange("")
-                                                    onSelectGroup(null)
-                                                    groupOverlayExpanded = false
-                                                    groupSearchQuery = ""
-                                                },
-                                                label = { Text("全部 (${allItems.size})") }
-                                            )
-                                        }
-                                        filteredGroups.forEach { group ->
-                                            val count = itemCounts[group] ?: 0
-                                            FilterChip(
-                                                selected = uiState.selectedGroup == group && query.isEmpty(),
-                                                onClick = {
-                                                    onSearchQueryChange("")
-                                                    onSelectGroup(group)
-                                                    groupOverlayExpanded = false
-                                                    groupSearchQuery = ""
-                                                },
-                                                label = { Text("$group ($count)") }
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
                 }
+
+                // In-place floating panel without scrim divider (extracted outside ColumnScope for AnimatedVisibility)
+                ExpandedGroupOverlayPanel(
+                    visible = groupOverlayExpanded,
+                    groups = groups,
+                    itemCounts = itemCounts,
+                    totalItemCount = allItems.size,
+                    selectedGroup = uiState.selectedGroup,
+                    hasMainSearchQuery = query.isNotEmpty(),
+                    groupSearchQuery = groupSearchQuery,
+                    onGroupSearchQueryChange = { groupSearchQuery = it },
+                    onSelectGroup = { targetGroup ->
+                        onSearchQueryChange("")
+                        onSelectGroup(targetGroup)
+                        groupOverlayExpanded = false
+                        groupSearchQuery = ""
+                    },
+                    onCollapse = {
+                        groupOverlayExpanded = false
+                        groupSearchQuery = ""
+                    }
+                )
             }
         }
     }
@@ -849,4 +742,143 @@ private fun ChangeMasterPasswordDialog(
             TextButton(onClick = onDismiss) { Text("取消") }
         }
     )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ExpandedGroupOverlayPanel(
+    visible: Boolean,
+    groups: List<String>,
+    itemCounts: Map<String, Int>,
+    totalItemCount: Int,
+    selectedGroup: String?,
+    hasMainSearchQuery: Boolean,
+    groupSearchQuery: String,
+    onGroupSearchQueryChange: (String) -> Unit,
+    onSelectGroup: (String?) -> Unit,
+    onCollapse: () -> Unit
+) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn() + expandVertically(expandFrom = Alignment.Top),
+        exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Top)
+    ) {
+        val trimmedGroupQuery = groupSearchQuery.trim()
+        val filteredGroups = remember(groups, trimmedGroupQuery) {
+            if (trimmedGroupQuery.isEmpty()) {
+                groups
+            } else {
+                groups.filter { it.contains(trimmedGroupQuery, ignoreCase = true) }
+            }
+        }
+        val showAllChip = trimmedGroupQuery.isEmpty() ||
+            "全部".contains(trimmedGroupQuery, ignoreCase = true)
+
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            tonalElevation = 0.dp,
+            shadowElevation = 4.dp,
+            color = MaterialTheme.colorScheme.background,
+            border = BorderStroke(
+                1.dp,
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 4.dp)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                )
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = groupSearchQuery,
+                        onValueChange = onGroupSearchQueryChange,
+                        placeholder = { Text("搜索群组 (${groups.size})…") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(10.dp),
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Filled.Search,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        trailingIcon = {
+                            if (groupSearchQuery.isNotEmpty()) {
+                                IconButton(onClick = { onGroupSearchQueryChange("") }) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Clear,
+                                        contentDescription = "清空群组搜索"
+                                    )
+                                }
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+
+                    TextButton(
+                        onClick = onCollapse,
+                        contentPadding = PaddingValues(horizontal = 8.dp)
+                    ) {
+                        Text("收起", maxLines = 1, softWrap = false)
+                        Icon(
+                            imageVector = Icons.Filled.ExpandLess,
+                            contentDescription = "收起全部群组",
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+
+                if (!showAllChip && filteredGroups.isEmpty()) {
+                    Text(
+                        text = "未找到匹配的群组",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 8.dp)
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 260.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            if (showAllChip) {
+                                FilterChip(
+                                    selected = selectedGroup == null && !hasMainSearchQuery,
+                                    onClick = { onSelectGroup(null) },
+                                    label = { Text("全部 ($totalItemCount)") }
+                                )
+                            }
+                            filteredGroups.forEach { group ->
+                                val count = itemCounts[group] ?: 0
+                                FilterChip(
+                                    selected = selectedGroup == group && !hasMainSearchQuery,
+                                    onClick = { onSelectGroup(group) },
+                                    label = { Text("$group ($count)") }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

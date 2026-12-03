@@ -94,11 +94,18 @@ fun ReleaseNotesDialog(
                 entries.forEachIndexed { entryIndex, entry ->
                     if (entryIndex > 0) {
                         HorizontalDivider()
-                        Text(
-                            text = "v${entry.versionName}（${entry.releaseDate}）",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold
-                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "v${entry.versionName}（${entry.releaseDate}）",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = entry.summary,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
 
                     entry.sections.forEach { section ->
