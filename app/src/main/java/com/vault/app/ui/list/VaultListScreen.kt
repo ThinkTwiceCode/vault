@@ -1,0 +1,760 @@
+package com.vault.app.ui.list
+
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.vault.app.VaultUiState
+import com.vault.app.data.DEFAULT_GROUP_NAME
+import com.vault.app.data.PasswordItem
+import com.vault.app.util.ClipboardHelper
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun VaultListScreen(
+    uiState: VaultUiState,
+    onSearchQueryChange: (String) -> Unit,
+    onSelectGroup: (String?) -> Unit,
+    onItemClick: (String) -> Unit,
+    onAddItemClick: () -> Unit,
+    onOpenYamlExport: () -> Unit,
+    onReadActiveEncBytes: () -> ByteArray?,
+    onImportYaml: (String, (Result<Int>) -> Unit) -> Unit,
+    onImportEnc: (ByteArray, (Result<Unit>) -> Unit) -> Unit,
+    onAddGroup: (String, (Result<Unit>) -> Unit) -> Unit,
+    onRenameGroup: (String, String, (Result<Unit>) -> Unit) -> Unit,
+    onDeleteGroup: (String, (Result<Unit>) -> Unit) -> Unit,
+    onChangeMasterPassword: (CharArray, (Result<Unit>) -> Unit) -> Unit,
+    onLockNow: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    var menuExpanded by remember { mutableStateOf(false) }
+    var showGroupDialog by remember { mutableStateOf(false) }
+    var showChangePasswordDialog by remember { mutableStateOf(false) }
+    val collapsedGroups = remember { mutableStateMapOf<String, Boolean>() }
+
+    // SAF: Export .enc file
+    val exportEncLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val bytes = onReadActiveEncBytes()
+            if (bytes == null) {
+                scope.launch { snackbarHostState.showSnackbar("无法读取当前密码库文件") }
+            } else {
+                val ok = runCatching {
+                    context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                }.isSuccess
+                scope.launch {
+                    snackbarHostState.showSnackbar(if (ok) "加密库 .enc 导出成功" else "导出失败")
+                }
+            }
+        }
+    }
+
+    // SAF: Import YAML file
+    val importYamlLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val text = runCatching {
+                context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)
+                    ?.use { it.readText() }
+            }.getOrNull()
+            if (text == null) {
+                scope.launch { snackbarHostState.showSnackbar("无法读取 YAML 文件") }
+            } else {
+                onImportYaml(text) { result ->
+                    scope.launch {
+                        result.onSuccess { count ->
+                            snackbarHostState.showSnackbar("成功导入 $count 条密码记录")
+                        }.onFailure { err ->
+                            snackbarHostState.showSnackbar("YAML 解析失败：${err.message ?: "格式错误"}")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // SAF: Import .enc file
+    val importEncLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val bytes = runCatching {
+                context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            }.getOrNull()
+            if (bytes == null) {
+                scope.launch { snackbarHostState.showSnackbar("无法读取 .enc 文件") }
+            } else {
+                onImportEnc(bytes) { result ->
+                    scope.launch {
+                        result.onSuccess {
+                            snackbarHostState.showSnackbar("加密库已导入，锁定后可用对应主密钥解锁")
+                        }.onFailure { err ->
+                            snackbarHostState.showSnackbar(err.message ?: "导入失败")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    val query = uiState.searchQuery.trim()
+    val allItems = uiState.vaultData.items
+    val groups = uiState.vaultData.groups
+
+    val filteredItems = remember(allItems, query, uiState.selectedGroup) {
+        if (query.isNotEmpty()) {
+            allItems.filter { item ->
+                item.name.contains(query, ignoreCase = true) ||
+                    item.account.contains(query, ignoreCase = true) ||
+                    item.note.contains(query, ignoreCase = true)
+            }
+        } else if (uiState.selectedGroup != null) {
+            allItems.filter { it.group == uiState.selectedGroup }
+        } else {
+            allItems
+        }
+    }
+
+    val copyAccount: (PasswordItem) -> Unit = { item ->
+        if (item.account.isNotEmpty()) {
+            ClipboardHelper.copy(context, "账号", item.account, isSensitive = false, autoClear = false)
+            scope.launch { snackbarHostState.showSnackbar("已复制账号") }
+        } else {
+            scope.launch { snackbarHostState.showSnackbar("该条目未填写账号") }
+        }
+    }
+
+    val copyPassword: (PasswordItem) -> Unit = { item ->
+        if (item.password.isNotEmpty()) {
+            ClipboardHelper.copy(context, "密码", item.password, isSensitive = true, autoClear = true)
+            scope.launch { snackbarHostState.showSnackbar("已复制密码（30秒后自动清空剪贴板）") }
+        } else {
+            scope.launch { snackbarHostState.showSnackbar("该条目未填写密码") }
+        }
+    }
+
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            TopAppBar(
+                title = { Text("Vault", fontWeight = FontWeight.SemiBold) },
+                actions = {
+                    IconButton(onClick = onLockNow) {
+                        Icon(Icons.Filled.Lock, contentDescription = "立即锁定")
+                    }
+                    Box {
+                        IconButton(onClick = { menuExpanded = true }) {
+                            Icon(Icons.Filled.MoreVert, contentDescription = "菜单")
+                        }
+                        DropdownMenu(
+                            expanded = menuExpanded,
+                            onDismissRequest = { menuExpanded = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("群组管理") },
+                                onClick = {
+                                    menuExpanded = false
+                                    showGroupDialog = true
+                                }
+                            )
+                            HorizontalDivider()
+                            DropdownMenuItem(
+                                text = { Text("导出明文 YAML") },
+                                onClick = {
+                                    menuExpanded = false
+                                    onOpenYamlExport()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("导出加密 .enc") },
+                                onClick = {
+                                    menuExpanded = false
+                                    exportEncLauncher.launch("vault_backup_${LocalDate.now()}.enc")
+                                }
+                            )
+                            HorizontalDivider()
+                            DropdownMenuItem(
+                                text = { Text("导入 YAML") },
+                                onClick = {
+                                    menuExpanded = false
+                                    importYamlLauncher.launch(arrayOf("*/*"))
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("导入 .enc 加密库") },
+                                onClick = {
+                                    menuExpanded = false
+                                    importEncLauncher.launch(arrayOf("*/*"))
+                                }
+                            )
+                            HorizontalDivider()
+                            DropdownMenuItem(
+                                text = { Text("修改当前库主密钥") },
+                                onClick = {
+                                    menuExpanded = false
+                                    showChangePasswordDialog = true
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("立即锁定") },
+                                onClick = {
+                                    menuExpanded = false
+                                    onLockNow()
+                                }
+                            )
+                        }
+                    }
+                }
+            )
+        },
+        floatingActionButton = {
+            FloatingActionButton(onClick = onAddItemClick) {
+                Icon(Icons.Filled.Add, contentDescription = "新增密码")
+            }
+        }
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            // Search bar
+            OutlinedTextField(
+                value = uiState.searchQuery,
+                onValueChange = onSearchQueryChange,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                placeholder = { Text("搜索名称、账号或备注…") },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (uiState.searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { onSearchQueryChange("") }) {
+                            Icon(Icons.Filled.Clear, contentDescription = "清空搜索")
+                        }
+                    }
+                }
+            )
+
+            // Group filter chips (hidden/muted only visually if needed, kept accessible)
+            LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                item {
+                    FilterChip(
+                        selected = uiState.selectedGroup == null && query.isEmpty(),
+                        onClick = {
+                            onSearchQueryChange("")
+                            onSelectGroup(null)
+                        },
+                        label = { Text("全部 (${allItems.size})") }
+                    )
+                }
+                items(groups, key = { it }) { group ->
+                    val count = allItems.count { it.group == group }
+                    FilterChip(
+                        selected = uiState.selectedGroup == group && query.isEmpty(),
+                        onClick = {
+                            onSearchQueryChange("")
+                            onSelectGroup(group)
+                        },
+                        label = { Text("$group ($count)") }
+                    )
+                }
+            }
+
+            if (filteredItems.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (query.isNotEmpty()) "未找到匹配的密码记录" else "暂无密码记录，点击右下角 + 新增",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            } else if (query.isEmpty() && uiState.selectedGroup == null) {
+                // Grouped collapsible view
+                val itemsByGroup = remember(allItems) { allItems.groupBy { it.group } }
+                LazyColumn(
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 88.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    groups.forEach { groupName ->
+                        val groupItems = itemsByGroup[groupName].orEmpty()
+                        if (groupItems.isNotEmpty()) {
+                            val isCollapsed = collapsedGroups[groupName] == true
+                            item(key = "header_$groupName") {
+                                GroupSectionHeader(
+                                    groupName = groupName,
+                                    count = groupItems.size,
+                                    collapsed = isCollapsed,
+                                    onToggle = { collapsedGroups[groupName] = !isCollapsed }
+                                )
+                            }
+                            if (!isCollapsed) {
+                                items(groupItems, key = { it.id }) { item ->
+                                    PasswordItemCard(
+                                        item = item,
+                                        onClick = { onItemClick(item.id) },
+                                        onCopyAccount = { copyAccount(item) },
+                                        onCopyPassword = { copyPassword(item) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                // Flat view (specific group or global search result)
+                LazyColumn(
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 88.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(filteredItems, key = { it.id }) { item ->
+                        PasswordItemCard(
+                            item = item,
+                            showGroupBadge = query.isNotEmpty(),
+                            onClick = { onItemClick(item.id) },
+                            onCopyAccount = { copyAccount(item) },
+                            onCopyPassword = { copyPassword(item) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showGroupDialog) {
+        GroupManagementDialog(
+            groups = groups,
+            onAddGroup = { name ->
+                onAddGroup(name) { res ->
+                    res.onFailure { err ->
+                        scope.launch { snackbarHostState.showSnackbar(err.message ?: "添加群组失败") }
+                    }
+                }
+            },
+            onRenameGroup = { oldName, newName ->
+                onRenameGroup(oldName, newName) { res ->
+                    res.onFailure { err ->
+                        scope.launch { snackbarHostState.showSnackbar(err.message ?: "重命名失败") }
+                    }
+                }
+            },
+            onDeleteGroup = { name ->
+                onDeleteGroup(name) { res ->
+                    res.onFailure { err ->
+                        scope.launch { snackbarHostState.showSnackbar(err.message ?: "删除失败") }
+                    }
+                }
+            },
+            onDismiss = { showGroupDialog = false }
+        )
+    }
+
+    if (showChangePasswordDialog) {
+        ChangeMasterPasswordDialog(
+            onConfirm = { newPass ->
+                onChangeMasterPassword(newPass) { result ->
+                    newPass.fill('\u0000')
+                    result.onSuccess {
+                        showChangePasswordDialog = false
+                        scope.launch { snackbarHostState.showSnackbar("当前库主密钥已更新") }
+                    }.onFailure { err ->
+                        scope.launch { snackbarHostState.showSnackbar(err.message ?: "修改失败") }
+                    }
+                }
+            },
+            onDismiss = { showChangePasswordDialog = false }
+        )
+    }
+}
+
+@Composable
+private fun GroupSectionHeader(
+    groupName: String,
+    count: Int,
+    collapsed: Boolean,
+    onToggle: () -> Unit
+) {
+    Surface(
+        onClick = onToggle,
+        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = "$groupName ($count)",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Icon(
+                imageVector = if (collapsed) Icons.Filled.ExpandMore else Icons.Filled.ExpandLess,
+                contentDescription = if (collapsed) "展开" else "折叠",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PasswordItemCard(
+    item: PasswordItem,
+    showGroupBadge: Boolean = false,
+    onClick: () -> Unit,
+    onCopyAccount: () -> Unit,
+    onCopyPassword: () -> Unit
+) {
+    Card(
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onCopyPassword
+            )
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = item.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (showGroupBadge) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Surface(
+                            shape = RoundedCornerShape(4.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer
+                        ) {
+                            Text(
+                                text = item.group,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
+                if (item.account.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = item.account,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (item.note.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = item.note.replace('\n', ' '),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            if (item.account.isNotBlank()) {
+                IconButton(onClick = onCopyAccount) {
+                    Icon(
+                        imageVector = Icons.Filled.Person,
+                        contentDescription = "复制账号",
+                        tint = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+            if (item.password.isNotBlank()) {
+                IconButton(onClick = onCopyPassword) {
+                    Icon(
+                        imageVector = Icons.Filled.Key,
+                        contentDescription = "复制密码",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GroupManagementDialog(
+    groups: List<String>,
+    onAddGroup: (String) -> Unit,
+    onRenameGroup: (String, String) -> Unit,
+    onDeleteGroup: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var newGroupName by remember { mutableStateOf("") }
+    var renamingGroup by remember { mutableStateOf<String?>(null) }
+    var renameInput by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("群组管理") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = newGroupName,
+                        onValueChange = { newGroupName = it },
+                        placeholder = { Text("新群组名称") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        onClick = {
+                            if (newGroupName.isNotBlank()) {
+                                onAddGroup(newGroupName)
+                                newGroupName = ""
+                            }
+                        }
+                    ) {
+                        Text("添加")
+                    }
+                }
+
+                HorizontalDivider()
+
+                groups.forEach { group ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = group,
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (group != DEFAULT_GROUP_NAME) {
+                            IconButton(
+                                onClick = {
+                                    renamingGroup = group
+                                    renameInput = group
+                                }
+                            ) {
+                                Icon(Icons.Filled.Edit, contentDescription = "重命名", modifier = Modifier.size(18.dp))
+                            }
+                            IconButton(onClick = { onDeleteGroup(group) }) {
+                                Icon(
+                                    Icons.Filled.Delete,
+                                    contentDescription = "删除群组",
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("完成") }
+        }
+    )
+
+    if (renamingGroup != null) {
+        val target = renamingGroup!!
+        AlertDialog(
+            onDismissRequest = { renamingGroup = null },
+            title = { Text("重命名群组") },
+            text = {
+                OutlinedTextField(
+                    value = renameInput,
+                    onValueChange = { renameInput = it },
+                    singleLine = true,
+                    label = { Text("新名称") }
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (renameInput.isNotBlank()) {
+                            onRenameGroup(target, renameInput)
+                            renamingGroup = null
+                        }
+                    }
+                ) { Text("保存") }
+            },
+            dismissButton = {
+                TextButton(onClick = { renamingGroup = null }) { Text("取消") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun ChangeMasterPasswordDialog(
+    onConfirm: (CharArray) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var newKey by remember { mutableStateOf("") }
+    var confirmKey by remember { mutableStateOf("") }
+    var localError by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("修改当前库主密钥") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = newKey,
+                    onValueChange = {
+                        newKey = it
+                        localError = null
+                    },
+                    label = { Text("新主密钥（至少 4 位）") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = confirmKey,
+                    onValueChange = {
+                        confirmKey = it
+                        localError = null
+                    },
+                    label = { Text("确认新主密钥") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (localError != null) {
+                    Text(
+                        text = localError!!,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    when {
+                        newKey.length < 4 -> localError = "主密钥长度至少 4 位"
+                        newKey != confirmKey -> localError = "两次输入不一致"
+                        else -> onConfirm(newKey.toCharArray())
+                    }
+                }
+            ) { Text("确认修改") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        }
+    )
+}

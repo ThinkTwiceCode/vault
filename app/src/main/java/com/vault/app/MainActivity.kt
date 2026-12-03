@@ -1,0 +1,227 @@
+package com.vault.app
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.vault.app.ui.detail.ItemDetailScreen
+import com.vault.app.ui.export.ExportPreviewScreen
+import com.vault.app.ui.list.VaultListScreen
+import com.vault.app.ui.theme.VaultTheme
+import com.vault.app.ui.unlock.UnlockScreen
+
+private const val AUTO_LOCK_TIMEOUT_MS = 30_000L
+
+class MainActivity : ComponentActivity() {
+
+    private val viewModel: VaultViewModel by viewModels()
+    private val lockHandler = Handler(Looper.getMainLooper())
+    private var backgroundSinceElapsedMs: Long = 0L
+
+    private val backgroundLockRunnable = Runnable {
+        viewModel.lockNow()
+    }
+
+    private val processLifecycleObserver = object : DefaultLifecycleObserver {
+        override fun onStop(owner: LifecycleOwner) {
+            backgroundSinceElapsedMs = SystemClock.elapsedRealtime()
+            lockHandler.removeCallbacks(backgroundLockRunnable)
+            lockHandler.postDelayed(backgroundLockRunnable, AUTO_LOCK_TIMEOUT_MS)
+        }
+
+        override fun onStart(owner: LifecycleOwner) {
+            lockHandler.removeCallbacks(backgroundLockRunnable)
+            if (backgroundSinceElapsedMs > 0L) {
+                val elapsed = SystemClock.elapsedRealtime() - backgroundSinceElapsedMs
+                if (elapsed >= AUTO_LOCK_TIMEOUT_MS) {
+                    viewModel.lockNow()
+                }
+                backgroundSinceElapsedMs = 0L
+            }
+        }
+    }
+
+    private val screenOffReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == Intent.ACTION_SCREEN_OFF) {
+                lockHandler.removeCallbacks(backgroundLockRunnable)
+                viewModel.lockNow()
+            }
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        // Prevent screenshots, screen recording, and recents preview thumbnails
+        window.setFlags(
+            WindowManager.LayoutParams.FLAG_SECURE,
+            WindowManager.LayoutParams.FLAG_SECURE
+        )
+
+        ProcessLifecycleOwner.get().lifecycle.addObserver(processLifecycleObserver)
+        registerReceiver(screenOffReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF))
+
+        enableEdgeToEdge()
+        setContent {
+            VaultTheme {
+                VaultAppNavHost(viewModel = viewModel)
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        lockHandler.removeCallbacks(backgroundLockRunnable)
+        ProcessLifecycleOwner.get().lifecycle.removeObserver(processLifecycleObserver)
+        runCatching { unregisterReceiver(screenOffReceiver) }
+        super.onDestroy()
+    }
+}
+
+private object Routes {
+    const val UNLOCK = "unlock"
+    const val LIST = "list"
+    const val DETAIL_NEW = "detail/new"
+    const val DETAIL_EDIT = "detail/{itemId}"
+    const val EXPORT_YAML = "export_yaml"
+}
+
+@Composable
+private fun VaultAppNavHost(viewModel: VaultViewModel) {
+    val navController = rememberNavController()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    LaunchedEffect(uiState.isUnlocked) {
+        if (!uiState.isUnlocked) {
+            navController.navigate(Routes.UNLOCK) {
+                popUpTo(0) { inclusive = true }
+                launchSingleTop = true
+            }
+        }
+    }
+
+    NavHost(
+        navController = navController,
+        startDestination = Routes.UNLOCK
+    ) {
+        composable(Routes.UNLOCK) {
+            UnlockScreen(
+                uiState = uiState,
+                onUnlock = { password, onResult ->
+                    viewModel.unlock(password) { success ->
+                        onResult(success)
+                        if (success) {
+                            navController.navigate(Routes.LIST) {
+                                popUpTo(Routes.UNLOCK) { inclusive = true }
+                            }
+                        }
+                    }
+                },
+                onCreateVault = { password, onResult ->
+                    viewModel.createVault(password) { result ->
+                        onResult(result)
+                        if (result.isSuccess) {
+                            navController.navigate(Routes.LIST) {
+                                popUpTo(Routes.UNLOCK) { inclusive = true }
+                            }
+                        }
+                    }
+                },
+                onImportEnc = { bytes, onResult ->
+                    viewModel.importEncryptedVault(bytes, onResult)
+                }
+            )
+        }
+
+        composable(Routes.LIST) {
+            VaultListScreen(
+                uiState = uiState,
+                onSearchQueryChange = viewModel::updateSearchQuery,
+                onSelectGroup = viewModel::selectGroup,
+                onItemClick = { itemId ->
+                    navController.navigate("detail/$itemId")
+                },
+                onAddItemClick = {
+                    navController.navigate(Routes.DETAIL_NEW)
+                },
+                onOpenYamlExport = {
+                    viewModel.prepareYamlExport()
+                    navController.navigate(Routes.EXPORT_YAML)
+                },
+                onReadActiveEncBytes = viewModel::readActiveVaultEncryptedBytes,
+                onImportYaml = viewModel::importYaml,
+                onImportEnc = viewModel::importEncryptedVault,
+                onAddGroup = viewModel::addGroup,
+                onRenameGroup = viewModel::renameGroup,
+                onDeleteGroup = viewModel::deleteGroup,
+                onChangeMasterPassword = viewModel::changeMasterPassword,
+                onLockNow = viewModel::lockNow
+            )
+        }
+
+        composable(Routes.DETAIL_NEW) {
+            ItemDetailScreen(
+                existingItem = null,
+                availableGroups = uiState.vaultData.groups,
+                onSave = { item ->
+                    viewModel.upsertItem(item)
+                    navController.popBackStack()
+                },
+                onDelete = {},
+                onBack = { navController.popBackStack() }
+            )
+        }
+
+        composable(
+            route = Routes.DETAIL_EDIT,
+            arguments = listOf(navArgument("itemId") { type = NavType.StringType })
+        ) { backStackEntry ->
+            val itemId = backStackEntry.arguments?.getString("itemId").orEmpty()
+            val item = viewModel.getItemById(itemId)
+            ItemDetailScreen(
+                existingItem = item,
+                availableGroups = uiState.vaultData.groups,
+                onSave = { updated ->
+                    viewModel.upsertItem(updated)
+                    navController.popBackStack()
+                },
+                onDelete = { id ->
+                    viewModel.deleteItem(id)
+                    navController.popBackStack()
+                },
+                onBack = { navController.popBackStack() }
+            )
+        }
+
+        composable(Routes.EXPORT_YAML) {
+            ExportPreviewScreen(
+                yamlText = uiState.exportedYamlPreview,
+                onBack = {
+                    viewModel.clearYamlPreview()
+                    navController.popBackStack()
+                }
+            )
+        }
+    }
+}
