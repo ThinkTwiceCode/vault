@@ -69,9 +69,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.vault.app.EncImportOutcome
 import com.vault.app.VaultUiState
+import com.vault.app.crypto.CryptoEngine
 import com.vault.app.data.DEFAULT_GROUP_NAME
 import com.vault.app.data.PasswordItem
+import com.vault.app.ui.components.EncImportFlowDialog
 import com.vault.app.util.ClipboardHelper
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -89,7 +92,9 @@ fun VaultListScreen(
     onOpenYamlExport: () -> Unit,
     onOpenYamlImport: () -> Unit,
     onReadActiveEncBytes: () -> ByteArray?,
-    onImportEnc: (ByteArray, (Result<Unit>) -> Unit) -> Unit,
+    onStartEncImport: (ByteArray, CharArray, (Result<EncImportOutcome>) -> Unit) -> Unit,
+    onConfirmEncMerge: ((Result<Int>) -> Unit) -> Unit,
+    onCancelEncMerge: () -> Unit,
     onAddGroup: (String, (Result<Unit>) -> Unit) -> Unit,
     onRenameGroup: (String, String, (Result<Unit>) -> Unit) -> Unit,
     onDeleteGroup: (String, (Result<Unit>) -> Unit) -> Unit,
@@ -110,6 +115,7 @@ fun VaultListScreen(
     var menuExpanded by remember { mutableStateOf(false) }
     var showGroupDialog by remember { mutableStateOf(false) }
     var showChangePasswordDialog by remember { mutableStateOf(false) }
+    var pendingEncBytes by remember { mutableStateOf<ByteArray?>(null) }
     val collapsedGroups = remember { mutableStateMapOf<String, Boolean>() }
 
     // SAF: Export .enc file
@@ -139,17 +145,15 @@ fun VaultListScreen(
             val bytes = runCatching {
                 context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
             }.getOrNull()
-            if (bytes == null) {
-                scope.launch { snackbarHostState.showSnackbar("无法读取 .enc 文件") }
-            } else {
-                onImportEnc(bytes) { result ->
-                    scope.launch {
-                        result.onSuccess {
-                            snackbarHostState.showSnackbar("加密库已导入，锁定后可用对应主密钥解锁")
-                        }.onFailure { err ->
-                            snackbarHostState.showSnackbar(err.message ?: "导入失败")
-                        }
-                    }
+            when {
+                bytes == null -> {
+                    scope.launch { snackbarHostState.showSnackbar("无法读取 .enc 文件") }
+                }
+                !CryptoEngine.isValidHeader(bytes) -> {
+                    scope.launch { snackbarHostState.showSnackbar("无效的加密库文件格式") }
+                }
+                else -> {
+                    pendingEncBytes = bytes
                 }
             }
         }
@@ -436,6 +440,23 @@ fun VaultListScreen(
             onDismiss = { showChangePasswordDialog = false }
         )
     }
+
+    EncImportFlowDialog(
+        pendingBytes = pendingEncBytes,
+        isBusy = uiState.isBusy,
+        onSubmitPassword = onStartEncImport,
+        onConfirmMerge = onConfirmEncMerge,
+        onCancelMerge = onCancelEncMerge,
+        onImportedAsNew = {
+            pendingEncBytes = null
+            scope.launch { snackbarHostState.showSnackbar("加密库已导入，锁定后可用对应主密钥解锁") }
+        },
+        onMerged = { count ->
+            pendingEncBytes = null
+            scope.launch { snackbarHostState.showSnackbar("已将 $count 条记录合并到对应密码库") }
+        },
+        onDismiss = { pendingEncBytes = null }
+    )
 }
 
 @Composable

@@ -57,7 +57,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.vault.app.EncImportOutcome
 import com.vault.app.VaultUiState
+import com.vault.app.crypto.CryptoEngine
+import com.vault.app.ui.components.EncImportFlowDialog
 import com.vault.app.ui.keyboard.SecureKeyboard
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -78,7 +81,9 @@ fun UnlockScreen(
     uiState: VaultUiState,
     onUnlock: (CharArray, (Boolean) -> Unit) -> Unit,
     onCreateVault: (CharArray, (Result<Unit>) -> Unit) -> Unit,
-    onImportEnc: (ByteArray, (Result<Unit>) -> Unit) -> Unit,
+    onStartEncImport: (ByteArray, CharArray, (Result<EncImportOutcome>) -> Unit) -> Unit,
+    onConfirmEncMerge: ((Result<Int>) -> Unit) -> Unit,
+    onCancelEncMerge: () -> Unit,
     onOpenYamlImport: () -> Unit
 ) {
     val context = LocalContext.current
@@ -102,6 +107,7 @@ fun UnlockScreen(
     var createFocus by remember { mutableStateOf(CreateFieldFocus.PRIMARY) }
 
     val shakeOffset = remember { Animatable(0f) }
+    var pendingEncBytes by remember { mutableStateOf<ByteArray?>(null) }
 
     LaunchedEffect(uiState.hasAnyVault) {
         if (!uiState.hasAnyVault) {
@@ -125,18 +131,15 @@ fun UnlockScreen(
             val bytes = runCatching {
                 context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
             }.getOrNull()
-            if (bytes == null) {
-                scope.launch { snackbarHostState.showSnackbar("无法读取所选文件") }
-            } else {
-                onImportEnc(bytes) { result ->
-                    scope.launch {
-                        result.onSuccess {
-                            mode = UnlockMode.UNLOCK
-                            snackbarHostState.showSnackbar("加密库导入成功，请输入对应主密钥解锁")
-                        }.onFailure { err ->
-                            snackbarHostState.showSnackbar(err.message ?: "导入失败")
-                        }
-                    }
+            when {
+                bytes == null -> {
+                    scope.launch { snackbarHostState.showSnackbar("无法读取所选文件") }
+                }
+                !CryptoEngine.isValidHeader(bytes) -> {
+                    scope.launch { snackbarHostState.showSnackbar("无效的加密库文件格式") }
+                }
+                else -> {
+                    pendingEncBytes = bytes
                 }
             }
         }
@@ -435,6 +438,25 @@ fun UnlockScreen(
             )
         }
     }
+
+    EncImportFlowDialog(
+        pendingBytes = pendingEncBytes,
+        isBusy = uiState.isBusy,
+        onSubmitPassword = onStartEncImport,
+        onConfirmMerge = onConfirmEncMerge,
+        onCancelMerge = onCancelEncMerge,
+        onImportedAsNew = {
+            pendingEncBytes = null
+            mode = UnlockMode.UNLOCK
+            scope.launch { snackbarHostState.showSnackbar("加密库导入成功，请输入对应主密钥解锁") }
+        },
+        onMerged = { count ->
+            pendingEncBytes = null
+            mode = UnlockMode.UNLOCK
+            scope.launch { snackbarHostState.showSnackbar("已将 $count 条记录合并到已有密码库") }
+        },
+        onDismiss = { pendingEncBytes = null }
+    )
 }
 
 /**

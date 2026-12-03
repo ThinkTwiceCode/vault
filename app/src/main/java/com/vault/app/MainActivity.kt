@@ -157,9 +157,9 @@ private fun VaultAppNavHost(viewModel: VaultViewModel) {
                         }
                     }
                 },
-                onImportEnc = { bytes, onResult ->
-                    viewModel.importEncryptedVault(bytes, onResult)
-                },
+                onStartEncImport = viewModel::startEncryptedVaultImport,
+                onConfirmEncMerge = viewModel::confirmPendingEncMerge,
+                onCancelEncMerge = viewModel::cancelPendingEncMerge,
                 onOpenYamlImport = {
                     navController.navigate(Routes.IMPORT_YAML_NEW)
                 }
@@ -193,7 +193,9 @@ private fun VaultAppNavHost(viewModel: VaultViewModel) {
                     navController.navigate(Routes.IMPORT_YAML)
                 },
                 onReadActiveEncBytes = viewModel::readActiveVaultEncryptedBytes,
-                onImportEnc = viewModel::importEncryptedVault,
+                onStartEncImport = viewModel::startEncryptedVaultImport,
+                onConfirmEncMerge = viewModel::confirmPendingEncMerge,
+                onCancelEncMerge = viewModel::cancelPendingEncMerge,
                 onAddGroup = viewModel::addGroup,
                 onRenameGroup = viewModel::renameGroup,
                 onDeleteGroup = viewModel::deleteGroup,

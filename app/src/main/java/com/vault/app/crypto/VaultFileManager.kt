@@ -16,9 +16,22 @@ data class UnlockedVault(
     val data: VaultData
 )
 
-class DuplicateMasterKeyException : IllegalStateException("该主密钥已存在对应的密码库")
+class DuplicateMasterKeyException :
+    IllegalStateException("该主密钥已存在对应的密码库，请更换主密钥或解锁原库后操作")
 
 class InvalidVaultFileException(message: String) : IllegalArgumentException(message)
+
+sealed class EncImportPreparation {
+    data class ReadyAsNew(
+        val encryptedBytes: ByteArray,
+        val importedData: VaultData
+    ) : EncImportPreparation()
+
+    data class DuplicateKeyFound(
+        val existingVault: UnlockedVault,
+        val importedData: VaultData
+    ) : EncImportPreparation()
+}
 
 /**
  * Manages isolated multi-vault `.enc` files inside app-private `files/vaults/`.
@@ -55,18 +68,26 @@ class VaultFileManager(private val vaultsDir: File) {
     fun unlockVault(password: CharArray): UnlockedVault? {
         for (file in listVaultFiles()) {
             val encryptedBytes = runCatching { file.readBytes() }.getOrNull() ?: continue
-            val decryptedBytes = CryptoEngine.decrypt(encryptedBytes, password) ?: continue
-            return try {
-                val jsonText = decryptedBytes.toString(Charsets.UTF_8)
-                val data = json.decodeFromString<VaultData>(jsonText).normalized()
-                UnlockedVault(file = file, data = data)
-            } catch (_: Exception) {
-                null
-            } finally {
-                CryptoEngine.wipe(decryptedBytes)
-            }
+            val data = decryptVaultBytes(encryptedBytes, password) ?: continue
+            return UnlockedVault(file = file, data = data)
         }
         return null
+    }
+
+    /**
+     * Decrypts raw `.enc` bytes and parses the JSON payload into normalized [VaultData].
+     * Returns null if header/password/format is invalid.
+     */
+    fun decryptVaultBytes(encryptedBytes: ByteArray, password: CharArray): VaultData? {
+        val decryptedBytes = CryptoEngine.decrypt(encryptedBytes, password) ?: return null
+        return try {
+            val jsonText = decryptedBytes.toString(Charsets.UTF_8)
+            json.decodeFromString<VaultData>(jsonText).normalized()
+        } catch (_: Exception) {
+            null
+        } finally {
+            CryptoEngine.wipe(decryptedBytes)
+        }
     }
 
     /**
@@ -116,6 +137,37 @@ class VaultFileManager(private val vaultsDir: File) {
     }
 
     /**
+     * Validates and decrypts an external `.enc` vault file, and checks whether any existing
+     * local vault already uses the same master key.
+     */
+    fun prepareEncryptedVaultImport(
+        encryptedBytes: ByteArray,
+        password: CharArray
+    ): EncImportPreparation {
+        if (!CryptoEngine.isValidHeader(encryptedBytes)) {
+            throw InvalidVaultFileException("无效的加密库文件格式")
+        }
+        if (password.isEmpty()) {
+            throw IllegalArgumentException("请输入加密库的主密钥")
+        }
+        val importedData = decryptVaultBytes(encryptedBytes, password)
+            ?: throw IllegalArgumentException("主密钥错误或加密库文件已损坏")
+
+        val existingVault = unlockVault(password)
+        return if (existingVault != null) {
+            EncImportPreparation.DuplicateKeyFound(
+                existingVault = existingVault,
+                importedData = importedData
+            )
+        } else {
+            EncImportPreparation.ReadyAsNew(
+                encryptedBytes = encryptedBytes,
+                importedData = importedData
+            )
+        }
+    }
+
+    /**
      * Imports an external `.enc` vault file into `files/vaults/` after validating its binary header.
      */
     fun importEncryptedVault(encryptedBytes: ByteArray): File {
@@ -128,6 +180,29 @@ class VaultFileManager(private val vaultsDir: File) {
         val targetFile = File(vaultsDir, "vault_${UUID.randomUUID()}.enc")
         atomicWrite(targetFile, encryptedBytes)
         return targetFile
+    }
+
+    /**
+     * Merges [incomingData] into [existingVault] and persists the encrypted result atomically.
+     */
+    fun mergeIntoExistingVault(
+        existingVault: UnlockedVault,
+        incomingData: VaultData,
+        password: CharArray
+    ): UnlockedVault {
+        val mergedData = mergeVaultData(existingVault.data, incomingData)
+        saveVault(existingVault.file, password, mergedData)
+        return UnlockedVault(file = existingVault.file, data = mergedData)
+    }
+
+    fun mergeVaultData(existing: VaultData, incoming: VaultData): VaultData {
+        val mergedGroups = (existing.groups + incoming.groups).distinct()
+        val existingIds = existing.items.mapTo(HashSet()) { it.id }
+        val newItems = incoming.items.filter { it.id !in existingIds }
+        return existing.copy(
+            groups = mergedGroups,
+            items = existing.items + newItems
+        ).normalized()
     }
 
     fun readRawVaultBytes(file: File): ByteArray = file.readBytes()

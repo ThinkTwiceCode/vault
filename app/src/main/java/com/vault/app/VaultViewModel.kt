@@ -5,6 +5,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.vault.app.crypto.CryptoEngine
 import com.vault.app.crypto.DuplicateMasterKeyException
+import com.vault.app.crypto.EncImportPreparation
+import com.vault.app.crypto.UnlockedVault
 import com.vault.app.crypto.VaultFileManager
 import com.vault.app.data.DEFAULT_GROUP_NAME
 import com.vault.app.data.PasswordItem
@@ -29,12 +31,27 @@ data class VaultUiState(
     val exportedYamlPreview: String = ""
 )
 
+sealed class EncImportOutcome {
+    data object ImportedAsNew : EncImportOutcome()
+    data class MergeConfirmationRequired(
+        val existingItemCount: Int,
+        val incomingItemCount: Int
+    ) : EncImportOutcome()
+}
+
+private class PendingEncMerge(
+    val existingVault: UnlockedVault,
+    val incomingData: VaultData,
+    val password: CharArray
+)
+
 class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     private val fileManager = VaultFileManager(application.applicationContext)
 
     private var activeVaultFile: File? = null
     private var activeMasterPassword: CharArray? = null
+    private var pendingEncMerge: PendingEncMerge? = null
 
     private val _uiState = MutableStateFlow(
         VaultUiState(hasAnyVault = fileManager.hasAnyVault())
@@ -150,6 +167,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     fun lockNow() {
         clearSensitiveSession()
+        cancelPendingEncMerge()
         val hasVault = fileManager.hasAnyVault()
         _uiState.value = VaultUiState(
             isUnlocked = false,
@@ -277,11 +295,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 return@launch
             }
 
-            val merged = _uiState.value.vaultData.let { existing ->
-                val mergedGroups = (existing.groups + imported.groups).distinct()
-                val mergedItems = existing.items + imported.items
-                existing.copy(groups = mergedGroups, items = mergedItems).normalized()
-            }
+            val merged = fileManager.mergeVaultData(_uiState.value.vaultData, imported)
 
             val saveResult = runCatching {
                 fileManager.saveVault(currentFile, currentPass, merged)
@@ -337,14 +351,89 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         return runCatching { fileManager.readRawVaultBytes(file) }.getOrNull()
     }
 
-    fun importEncryptedVault(bytes: ByteArray, onResult: (Result<Unit>) -> Unit) {
+    fun startEncryptedVaultImport(
+        bytes: ByteArray,
+        password: CharArray,
+        onResult: (Result<EncImportOutcome>) -> Unit
+    ) {
+        if (password.isEmpty()) {
+            onResult(Result.failure(IllegalArgumentException("主密钥不能为空")))
+            return
+        }
+        val bytesCopy = bytes.copyOf()
+        val secret = password.copyOf()
+        _uiState.update { it.copy(isBusy = true) }
+
         viewModelScope.launch(Dispatchers.IO) {
             val result = runCatching {
-                fileManager.importEncryptedVault(bytes)
-                _uiState.update { it.copy(hasAnyVault = true) }
+                when (val prep = fileManager.prepareEncryptedVaultImport(bytesCopy, secret)) {
+                    is EncImportPreparation.ReadyAsNew -> {
+                        fileManager.importEncryptedVault(prep.encryptedBytes)
+                        _uiState.update { it.copy(hasAnyVault = true, isBusy = false) }
+                        EncImportOutcome.ImportedAsNew
+                    }
+                    is EncImportPreparation.DuplicateKeyFound -> {
+                        cancelPendingEncMerge()
+                        pendingEncMerge = PendingEncMerge(
+                            existingVault = prep.existingVault,
+                            incomingData = prep.importedData,
+                            password = secret.copyOf()
+                        )
+                        _uiState.update { it.copy(isBusy = false) }
+                        EncImportOutcome.MergeConfirmationRequired(
+                            existingItemCount = prep.existingVault.data.items.size,
+                            incomingItemCount = prep.importedData.items.size
+                        )
+                    }
+                }
+            }.onFailure {
+                _uiState.update { state -> state.copy(isBusy = false) }
             }
+            CryptoEngine.wipe(secret)
             withContext(Dispatchers.Main) { onResult(result) }
         }
+    }
+
+    fun confirmPendingEncMerge(onResult: (Result<Int>) -> Unit) {
+        val pending = pendingEncMerge
+        if (pending == null) {
+            onResult(Result.failure(IllegalStateException("没有待合并的加密库")))
+            return
+        }
+        pendingEncMerge = null
+        _uiState.update { it.copy(isBusy = true) }
+
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = runCatching {
+                val merged = fileManager.mergeIntoExistingVault(
+                    existingVault = pending.existingVault,
+                    incomingData = pending.incomingData,
+                    password = pending.password
+                )
+                val isCurrentActive = activeVaultFile?.canonicalPath == merged.file.canonicalPath
+                _uiState.update { state ->
+                    if (isCurrentActive) {
+                        state.copy(
+                            vaultData = merged.data,
+                            hasAnyVault = true,
+                            isBusy = false
+                        )
+                    } else {
+                        state.copy(hasAnyVault = true, isBusy = false)
+                    }
+                }
+                pending.incomingData.items.size
+            }.onFailure {
+                _uiState.update { state -> state.copy(isBusy = false) }
+            }
+            CryptoEngine.wipe(pending.password)
+            withContext(Dispatchers.Main) { onResult(result) }
+        }
+    }
+
+    fun cancelPendingEncMerge() {
+        CryptoEngine.wipe(pendingEncMerge?.password)
+        pendingEncMerge = null
     }
 
     private fun mutateAndPersist(
@@ -377,6 +466,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     override fun onCleared() {
         clearSensitiveSession()
+        cancelPendingEncMerge()
         super.onCleared()
     }
 }
