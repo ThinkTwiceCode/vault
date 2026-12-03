@@ -28,6 +28,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,7 +41,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -482,6 +483,9 @@ private fun RowScope.DualCharKeyButton(
     var pressed by remember { mutableStateOf(false) }
     val swipeThresholdPx = with(LocalDensity.current) { 22.dp.toPx() }
     val displayPrimary = if (isUpper) dualKey.primary.uppercaseChar() else dualKey.primary
+    val gestureScope = rememberCoroutineScope()
+    val currentOnPrimary by rememberUpdatedState(onPrimary)
+    val currentOnSecondary by rememberUpdatedState(onSecondary)
 
     Box(
         modifier = Modifier
@@ -492,44 +496,41 @@ private fun RowScope.DualCharKeyButton(
                 if (pressed) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
                 else keyBgColor
             )
-            .pointerInput(dualKey, isUpper, enabled) {
+            .pointerInput(dualKey, enabled) {
                 if (!enabled) return@pointerInput
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     pressed = true
                     var committed = false
-
-                    coroutineScope {
-                        val longPressJob = launch {
-                            delay(420L)
-                            if (!committed) {
-                                committed = true
-                                onSecondary()
-                            }
+                    val longPressJob = gestureScope.launch {
+                        delay(420L)
+                        if (!committed) {
+                            committed = true
+                            currentOnSecondary()
                         }
+                    }
 
-                        try {
-                            val startY = down.position.y
-                            while (true) {
-                                val event = awaitPointerEvent(PointerEventPass.Main)
-                                val change = event.changes.firstOrNull { it.id == down.id }
-                                if (change == null || !change.pressed) {
-                                    if (!committed) {
-                                        committed = true
-                                        onPrimary()
-                                    }
-                                    break
-                                }
-                                if (!committed && (startY - change.position.y) >= swipeThresholdPx) {
+                    try {
+                        val startY = down.position.y
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Main)
+                            val change = event.changes.firstOrNull { it.id == down.id }
+                            if (change == null || !change.pressed) {
+                                if (!committed) {
                                     committed = true
-                                    longPressJob.cancel()
-                                    onSecondary()
+                                    currentOnPrimary()
                                 }
+                                break
                             }
-                        } finally {
-                            longPressJob.cancel()
-                            pressed = false
+                            if (!committed && (startY - change.position.y) >= swipeThresholdPx) {
+                                committed = true
+                                longPressJob.cancel()
+                                currentOnSecondary()
+                            }
                         }
+                    } finally {
+                        longPressJob.cancel()
+                        pressed = false
                     }
                 }
             },
@@ -617,6 +618,8 @@ private fun RowScope.RepeatableBackspaceKey(
     onBackspace: () -> Unit
 ) {
     var pressed by remember { mutableStateOf(false) }
+    val gestureScope = rememberCoroutineScope()
+    val currentOnBackspace by rememberUpdatedState(onBackspace)
 
     Box(
         modifier = Modifier
@@ -632,25 +635,23 @@ private fun RowScope.RepeatableBackspaceKey(
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     pressed = true
-                    onBackspace()
-                    coroutineScope {
-                        val repeatJob = launch {
-                            delay(420L)
-                            while (true) {
-                                onBackspace()
-                                delay(65L)
-                            }
+                    currentOnBackspace()
+                    val repeatJob = gestureScope.launch {
+                        delay(420L)
+                        while (true) {
+                            currentOnBackspace()
+                            delay(65L)
                         }
-                        try {
-                            while (true) {
-                                val event = awaitPointerEvent(PointerEventPass.Main)
-                                val change = event.changes.firstOrNull { it.id == down.id }
-                                if (change == null || !change.pressed) break
-                            }
-                        } finally {
-                            repeatJob.cancel()
-                            pressed = false
+                    }
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Main)
+                            val change = event.changes.firstOrNull { it.id == down.id }
+                            if (change == null || !change.pressed) break
                         }
+                    } finally {
+                        repeatJob.cancel()
+                        pressed = false
                     }
                 }
             },

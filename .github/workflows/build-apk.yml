@@ -40,7 +40,7 @@ jobs:
           fi
 
       - name: Run Unit Tests
-        run: gradle testReleaseUnitTest
+        run: gradle testDebugUnitTest
 
       - name: Build Release APK
         env:
