@@ -1,32 +1,40 @@
 package com.vault.app.ui.list
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Key
@@ -64,6 +72,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -72,14 +81,13 @@ import androidx.compose.ui.unit.dp
 import com.vault.app.EncImportOutcome
 import com.vault.app.VaultUiState
 import com.vault.app.crypto.CryptoEngine
-import com.vault.app.data.DEFAULT_GROUP_NAME
 import com.vault.app.data.PasswordItem
 import com.vault.app.ui.components.EncImportFlowDialog
 import com.vault.app.util.ClipboardHelper
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun VaultListScreen(
     uiState: VaultUiState,
@@ -95,9 +103,7 @@ fun VaultListScreen(
     onStartEncImport: (ByteArray, CharArray, (Result<EncImportOutcome>) -> Unit) -> Unit,
     onConfirmEncMerge: ((Result<Int>) -> Unit) -> Unit,
     onCancelEncMerge: () -> Unit,
-    onAddGroup: (String, (Result<Unit>) -> Unit) -> Unit,
-    onRenameGroup: (String, String, (Result<Unit>) -> Unit) -> Unit,
-    onDeleteGroup: (String, (Result<Unit>) -> Unit) -> Unit,
+    onOpenGroupManagement: () -> Unit,
     onChangeMasterPassword: (CharArray, (Result<Unit>) -> Unit) -> Unit,
     onLockNow: () -> Unit,
     onOpenReleaseNotes: () -> Unit = {}
@@ -114,10 +120,16 @@ fun VaultListScreen(
     }
 
     var menuExpanded by remember { mutableStateOf(false) }
-    var showGroupDialog by remember { mutableStateOf(false) }
+    var groupOverlayExpanded by remember { mutableStateOf(false) }
+    var groupSearchQuery by remember { mutableStateOf("") }
     var showChangePasswordDialog by remember { mutableStateOf(false) }
     var pendingEncBytes by remember { mutableStateOf<ByteArray?>(null) }
     val collapsedGroups = remember { mutableStateMapOf<String, Boolean>() }
+
+    BackHandler(enabled = groupOverlayExpanded) {
+        groupOverlayExpanded = false
+        groupSearchQuery = ""
+    }
 
     // SAF: Export .enc file
     val exportEncLauncher = rememberLauncherForActivityResult(
@@ -217,7 +229,8 @@ fun VaultListScreen(
                                 text = { Text("群组管理") },
                                 onClick = {
                                     menuExpanded = false
-                                    showGroupDialog = true
+                                    groupOverlayExpanded = false
+                                    onOpenGroupManagement()
                                 }
                             )
                             HorizontalDivider()
@@ -308,128 +321,303 @@ fun VaultListScreen(
                 }
             )
 
-            // Group filter chips (hidden/muted only visually if needed, kept accessible)
-            LazyRow(
-                modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                item {
-                    FilterChip(
-                        selected = uiState.selectedGroup == null && query.isEmpty(),
-                        onClick = {
-                            onSearchQueryChange("")
-                            onSelectGroup(null)
-                        },
-                        label = { Text("全部 (${allItems.size})") }
-                    )
-                }
-                items(groups, key = { it }) { group ->
-                    val count = allItems.count { it.group == group }
-                    FilterChip(
-                        selected = uiState.selectedGroup == group && query.isEmpty(),
-                        onClick = {
-                            onSearchQueryChange("")
-                            onSelectGroup(group)
-                        },
-                        label = { Text("$group ($count)") }
-                    )
+            val itemCounts = remember(allItems) { allItems.groupingBy { it.group }.eachCount() }
+            val hasOverflowGroups = groups.size > 5
+            val visibleBarGroups = remember(groups, uiState.selectedGroup) {
+                when {
+                    groups.size <= 5 -> groups
+                    uiState.selectedGroup != null && uiState.selectedGroup !in groups.take(5) -> {
+                        groups.take(4) + uiState.selectedGroup
+                    }
+                    else -> groups.take(5)
                 }
             }
 
-            if (filteredItems.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = if (query.isNotEmpty()) "未找到匹配的密码记录" else "暂无密码记录，点击右下角 + 新增",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+            LaunchedEffect(groups.size) {
+                if (groups.size <= 5) {
+                    groupOverlayExpanded = false
+                    groupSearchQuery = ""
                 }
-            } else if (query.isEmpty() && uiState.selectedGroup == null) {
-                // Grouped collapsible view
-                val itemsByGroup = remember(allItems) { allItems.groupBy { it.group } }
-                LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 88.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    groups.forEach { groupName ->
-                        val groupItems = itemsByGroup[groupName].orEmpty()
-                        if (groupItems.isNotEmpty()) {
-                            val isCollapsed = collapsedGroups[groupName] == true
-                            item(key = "header_$groupName") {
-                                GroupSectionHeader(
-                                    groupName = groupName,
-                                    count = groupItems.size,
-                                    collapsed = isCollapsed,
-                                    onToggle = { collapsedGroups[groupName] = !isCollapsed }
+            }
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    // Collapsed group filter bar: 【全部】 + at most 5 group buttons, plus expand button if > 5
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        LazyRow(
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(
+                                start = 16.dp,
+                                end = if (hasOverflowGroups) 4.dp else 16.dp,
+                                top = 6.dp,
+                                bottom = 6.dp
+                            ),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            item(key = "__all__") {
+                                FilterChip(
+                                    selected = uiState.selectedGroup == null && query.isEmpty(),
+                                    onClick = {
+                                        onSearchQueryChange("")
+                                        onSelectGroup(null)
+                                    },
+                                    label = { Text("全部 (${allItems.size})") }
                                 )
                             }
-                            if (!isCollapsed) {
-                                items(groupItems, key = { it.id }) { item ->
-                                    PasswordItemCard(
-                                        item = item,
-                                        onClick = { onItemClick(item.id) },
-                                        onCopyAccount = { copyAccount(item) },
-                                        onCopyPassword = { copyPassword(item) }
+                            items(visibleBarGroups, key = { it }) { group ->
+                                val count = itemCounts[group] ?: 0
+                                FilterChip(
+                                    selected = uiState.selectedGroup == group && query.isEmpty(),
+                                    onClick = {
+                                        onSearchQueryChange("")
+                                        onSelectGroup(group)
+                                    },
+                                    label = { Text("$group ($count)") }
+                                )
+                            }
+                        }
+
+                        if (hasOverflowGroups) {
+                            TextButton(
+                                onClick = {
+                                    groupSearchQuery = ""
+                                    groupOverlayExpanded = true
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp),
+                                modifier = Modifier.padding(end = 8.dp)
+                            ) {
+                                Text("展开", maxLines = 1, softWrap = false)
+                                Icon(
+                                    imageVector = Icons.Filled.ExpandMore,
+                                    contentDescription = "展开全部群组",
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    if (filteredItems.isEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (query.isNotEmpty()) "未找到匹配的密码记录" else "暂无密码记录，点击右下角 + 新增",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    } else if (query.isEmpty() && uiState.selectedGroup == null) {
+                        // Grouped collapsible view
+                        val itemsByGroup = remember(allItems) { allItems.groupBy { it.group } }
+                        LazyColumn(
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 88.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            groups.forEach { groupName ->
+                                val groupItems = itemsByGroup[groupName].orEmpty()
+                                if (groupItems.isNotEmpty()) {
+                                    val isCollapsed = collapsedGroups[groupName] == true
+                                    item(key = "header_$groupName") {
+                                        GroupSectionHeader(
+                                            groupName = groupName,
+                                            count = groupItems.size,
+                                            collapsed = isCollapsed,
+                                            onToggle = { collapsedGroups[groupName] = !isCollapsed }
+                                        )
+                                    }
+                                    if (!isCollapsed) {
+                                        items(groupItems, key = { it.id }) { item ->
+                                            PasswordItemCard(
+                                                item = item,
+                                                onClick = { onItemClick(item.id) },
+                                                onCopyAccount = { copyAccount(item) },
+                                                onCopyPassword = { copyPassword(item) }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        // Flat view (specific group or global search result)
+                        LazyColumn(
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 88.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(filteredItems, key = { it.id }) { item ->
+                                PasswordItemCard(
+                                    item = item,
+                                    showGroupBadge = query.isNotEmpty(),
+                                    onClick = { onItemClick(item.id) },
+                                    onCopyAccount = { copyAccount(item) },
+                                    onCopyPassword = { copyPassword(item) }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // In-place floating overlay for expanded groups & group search
+                if (groupOverlayExpanded) {
+                    val trimmedGroupQuery = groupSearchQuery.trim()
+                    val filteredGroups = remember(groups, trimmedGroupQuery) {
+                        if (trimmedGroupQuery.isEmpty()) {
+                            groups
+                        } else {
+                            groups.filter { it.contains(trimmedGroupQuery, ignoreCase = true) }
+                        }
+                    }
+                    val showAllChip = trimmedGroupQuery.isEmpty() ||
+                        "全部".contains(trimmedGroupQuery, ignoreCase = true)
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.25f))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = {
+                                    groupOverlayExpanded = false
+                                    groupSearchQuery = ""
+                                }
+                            )
+                    )
+
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        tonalElevation = 6.dp,
+                        shadowElevation = 10.dp,
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(
+                            1.dp,
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = {}
+                            )
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = groupSearchQuery,
+                                    onValueChange = { groupSearchQuery = it },
+                                    placeholder = { Text("搜索群组 (${groups.size})…") },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(10.dp),
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Filled.Search,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    },
+                                    trailingIcon = {
+                                        if (groupSearchQuery.isNotEmpty()) {
+                                            IconButton(onClick = { groupSearchQuery = "" }) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.Clear,
+                                                    contentDescription = "清空群组搜索"
+                                                )
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+
+                                TextButton(
+                                    onClick = {
+                                        groupOverlayExpanded = false
+                                        groupSearchQuery = ""
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 8.dp)
+                                ) {
+                                    Text("收起", maxLines = 1, softWrap = false)
+                                    Icon(
+                                        imageVector = Icons.Filled.ExpandLess,
+                                        contentDescription = "收起全部群组",
+                                        modifier = Modifier.size(18.dp)
                                     )
+                                }
+                            }
+
+                            if (!showAllChip && filteredGroups.isEmpty()) {
+                                Text(
+                                    text = "未找到匹配的群组",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(vertical = 8.dp)
+                                )
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(max = 260.dp)
+                                        .verticalScroll(rememberScrollState())
+                                ) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        if (showAllChip) {
+                                            FilterChip(
+                                                selected = uiState.selectedGroup == null && query.isEmpty(),
+                                                onClick = {
+                                                    onSearchQueryChange("")
+                                                    onSelectGroup(null)
+                                                    groupOverlayExpanded = false
+                                                    groupSearchQuery = ""
+                                                },
+                                                label = { Text("全部 (${allItems.size})") }
+                                            )
+                                        }
+                                        filteredGroups.forEach { group ->
+                                            val count = itemCounts[group] ?: 0
+                                            FilterChip(
+                                                selected = uiState.selectedGroup == group && query.isEmpty(),
+                                                onClick = {
+                                                    onSearchQueryChange("")
+                                                    onSelectGroup(group)
+                                                    groupOverlayExpanded = false
+                                                    groupSearchQuery = ""
+                                                },
+                                                label = { Text("$group ($count)") }
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
                 }
-            } else {
-                // Flat view (specific group or global search result)
-                LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 88.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(filteredItems, key = { it.id }) { item ->
-                        PasswordItemCard(
-                            item = item,
-                            showGroupBadge = query.isNotEmpty(),
-                            onClick = { onItemClick(item.id) },
-                            onCopyAccount = { copyAccount(item) },
-                            onCopyPassword = { copyPassword(item) }
-                        )
-                    }
-                }
             }
         }
-    }
-
-    if (showGroupDialog) {
-        GroupManagementDialog(
-            groups = groups,
-            onAddGroup = { name ->
-                onAddGroup(name) { res ->
-                    res.onFailure { err ->
-                        scope.launch { snackbarHostState.showSnackbar(err.message ?: "添加群组失败") }
-                    }
-                }
-            },
-            onRenameGroup = { oldName, newName ->
-                onRenameGroup(oldName, newName) { res ->
-                    res.onFailure { err ->
-                        scope.launch { snackbarHostState.showSnackbar(err.message ?: "重命名失败") }
-                    }
-                }
-            },
-            onDeleteGroup = { name ->
-                onDeleteGroup(name) { res ->
-                    res.onFailure { err ->
-                        scope.launch { snackbarHostState.showSnackbar(err.message ?: "删除失败") }
-                    }
-                }
-            },
-            onDismiss = { showGroupDialog = false }
-        )
     }
 
     if (showChangePasswordDialog) {
@@ -598,116 +786,6 @@ private fun PasswordItemCard(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun GroupManagementDialog(
-    groups: List<String>,
-    onAddGroup: (String) -> Unit,
-    onRenameGroup: (String, String) -> Unit,
-    onDeleteGroup: (String) -> Unit,
-    onDismiss: () -> Unit
-) {
-    var newGroupName by remember { mutableStateOf("") }
-    var renamingGroup by remember { mutableStateOf<String?>(null) }
-    var renameInput by remember { mutableStateOf("") }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("群组管理") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedTextField(
-                        value = newGroupName,
-                        onValueChange = { newGroupName = it },
-                        placeholder = { Text("新群组名称") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                    TextButton(
-                        onClick = {
-                            if (newGroupName.isNotBlank()) {
-                                onAddGroup(newGroupName)
-                                newGroupName = ""
-                            }
-                        }
-                    ) {
-                        Text("添加")
-                    }
-                }
-
-                HorizontalDivider()
-
-                groups.forEach { group ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = group,
-                            style = MaterialTheme.typography.bodyLarge,
-                            modifier = Modifier.weight(1f)
-                        )
-                        if (group != DEFAULT_GROUP_NAME) {
-                            IconButton(
-                                onClick = {
-                                    renamingGroup = group
-                                    renameInput = group
-                                }
-                            ) {
-                                Icon(Icons.Filled.Edit, contentDescription = "重命名", modifier = Modifier.size(18.dp))
-                            }
-                            IconButton(onClick = { onDeleteGroup(group) }) {
-                                Icon(
-                                    Icons.Filled.Delete,
-                                    contentDescription = "删除群组",
-                                    tint = MaterialTheme.colorScheme.error,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("完成") }
-        }
-    )
-
-    if (renamingGroup != null) {
-        val target = renamingGroup!!
-        AlertDialog(
-            onDismissRequest = { renamingGroup = null },
-            title = { Text("重命名群组") },
-            text = {
-                OutlinedTextField(
-                    value = renameInput,
-                    onValueChange = { renameInput = it },
-                    singleLine = true,
-                    label = { Text("新名称") }
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        if (renameInput.isNotBlank()) {
-                            onRenameGroup(target, renameInput)
-                            renamingGroup = null
-                        }
-                    }
-                ) { Text("保存") }
-            },
-            dismissButton = {
-                TextButton(onClick = { renamingGroup = null }) { Text("取消") }
-            }
-        )
     }
 }
 

@@ -29,6 +29,7 @@ import androidx.navigation.navArgument
 import com.vault.app.ui.components.ReleaseNotesDialog
 import com.vault.app.ui.detail.ItemDetailScreen
 import com.vault.app.ui.export.ExportPreviewScreen
+import com.vault.app.ui.groups.GroupManagementScreen
 import com.vault.app.ui.importyaml.ImportYamlScreen
 import com.vault.app.ui.list.VaultListScreen
 import com.vault.app.ui.theme.VaultTheme
@@ -115,6 +116,7 @@ private object Routes {
     const val EXPORT_YAML = "export_yaml"
     const val IMPORT_YAML = "import_yaml"
     const val IMPORT_YAML_NEW = "import_yaml_new"
+    const val GROUP_MANAGEMENT = "group_management"
 }
 
 @Composable
@@ -198,12 +200,25 @@ private fun VaultAppNavHost(viewModel: VaultViewModel) {
                 onStartEncImport = viewModel::startEncryptedVaultImport,
                 onConfirmEncMerge = viewModel::confirmPendingEncMerge,
                 onCancelEncMerge = viewModel::cancelPendingEncMerge,
-                onAddGroup = viewModel::addGroup,
-                onRenameGroup = viewModel::renameGroup,
-                onDeleteGroup = viewModel::deleteGroup,
+                onOpenGroupManagement = {
+                    navController.navigate(Routes.GROUP_MANAGEMENT)
+                },
                 onChangeMasterPassword = viewModel::changeMasterPassword,
                 onLockNow = viewModel::lockNow,
                 onOpenReleaseNotes = viewModel::openReleaseNotes
+            )
+        }
+
+        composable(Routes.GROUP_MANAGEMENT) {
+            GroupManagementScreen(
+                groups = uiState.vaultData.groups,
+                items = uiState.vaultData.items,
+                isBusy = uiState.isBusy,
+                onAddGroup = viewModel::addGroup,
+                onRenameGroup = viewModel::renameGroup,
+                onDeleteGroup = viewModel::deleteGroup,
+                onReorderGroups = viewModel::reorderGroups,
+                onBack = { navController.popBackStack() }
             )
         }
 

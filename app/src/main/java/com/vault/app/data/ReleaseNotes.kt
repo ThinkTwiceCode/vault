@@ -29,12 +29,33 @@ data class AppVersionInfo(
  */
 object ReleaseNotes {
 
-    const val CURRENT_VERSION_NAME = "1.0.0"
+    const val CURRENT_VERSION_NAME = "1.0.1"
     private const val PREFS_NAME = "vault_app_prefs"
     private const val KEY_LAST_SEEN_VERSION_CODE = "last_seen_version_code"
     private const val KEY_LAST_SEEN_VERSION_NAME = "last_seen_version_name"
 
     val versions: List<ReleaseVersionEntry> = listOf(
+        ReleaseVersionEntry(
+            versionName = "1.0.1",
+            releaseDate = "2026-12-03",
+            summary = "优化列表页群组筛选展示与原地悬浮搜索，并将群组管理升级为支持拖拽排序的独立页面。",
+            sections = listOf(
+                ReleaseSection(
+                    title = "列表页群组筛选优化",
+                    items = listOf(
+                        "顶部默认展示「全部」与最多 5 个群组按钮，未选中具体群组前保持显示全部密码列表。",
+                        "群组超过 5 个时提供「展开」按钮，点击后原地悬浮展开全部群组，支持群组名称实时搜索。"
+                    )
+                ),
+                ReleaseSection(
+                    title = "独立群组管理与拖拽排序",
+                    items = listOf(
+                        "群组管理迁移至独立页面，支持新增、重命名与删除群组。",
+                        "支持拖动群组左侧手柄自定义排序（含「未分组」位置），排序结果即时加密保存。"
+                    )
+                )
+            )
+        ),
         ReleaseVersionEntry(
             versionName = "1.0.0",
             releaseDate = "2026-12-03",

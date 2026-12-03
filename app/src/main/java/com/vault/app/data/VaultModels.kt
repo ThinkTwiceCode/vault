@@ -18,12 +18,14 @@ data class VaultData(
     fun normalized(): VaultData {
         val orderedGroups = LinkedHashSet<String>()
         groups.map { it.trim() }
-            .filter { it.isNotEmpty() && it != DEFAULT_GROUP_NAME }
+            .filter { it.isNotEmpty() }
             .forEach { orderedGroups.add(it) }
         items.map { it.group.trim() }
-            .filter { it.isNotEmpty() && it != DEFAULT_GROUP_NAME }
+            .filter { it.isNotEmpty() }
             .forEach { orderedGroups.add(it) }
-        orderedGroups.add(DEFAULT_GROUP_NAME)
+        if (DEFAULT_GROUP_NAME !in orderedGroups) {
+            orderedGroups.add(DEFAULT_GROUP_NAME)
+        }
 
         val normalizedItems = items.map { item ->
             val cleanGroup = item.group.trim().ifEmpty { DEFAULT_GROUP_NAME }

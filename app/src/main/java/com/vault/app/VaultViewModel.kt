@@ -263,8 +263,19 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             onComplete(Result.failure(IllegalArgumentException("群组名称无效")))
             return
         }
+        if (clean in _uiState.value.vaultData.groups) {
+            onComplete(Result.failure(IllegalArgumentException("该群组已存在")))
+            return
+        }
         mutateAndPersist(onComplete) { data ->
             if (clean in data.groups) data else data.copy(groups = data.groups + clean).normalized()
+        }
+    }
+
+    fun reorderGroups(newOrder: List<String>, onComplete: (Result<Unit>) -> Unit = {}) {
+        mutateAndPersist(onComplete) { data ->
+            val sanitized = newOrder.map { it.trim() }.filter { it.isNotEmpty() }
+            data.copy(groups = (sanitized + data.groups).distinct()).normalized()
         }
     }
 
