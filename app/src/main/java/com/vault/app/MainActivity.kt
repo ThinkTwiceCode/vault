@@ -26,6 +26,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.vault.app.ui.components.ReleaseNotesDialog
 import com.vault.app.ui.detail.ItemDetailScreen
 import com.vault.app.ui.export.ExportPreviewScreen
 import com.vault.app.ui.importyaml.ImportYamlScreen
@@ -162,7 +163,8 @@ private fun VaultAppNavHost(viewModel: VaultViewModel) {
                 onCancelEncMerge = viewModel::cancelPendingEncMerge,
                 onOpenYamlImport = {
                     navController.navigate(Routes.IMPORT_YAML_NEW)
-                }
+                },
+                onOpenReleaseNotes = viewModel::openReleaseNotes
             )
         }
 
@@ -200,7 +202,8 @@ private fun VaultAppNavHost(viewModel: VaultViewModel) {
                 onRenameGroup = viewModel::renameGroup,
                 onDeleteGroup = viewModel::deleteGroup,
                 onChangeMasterPassword = viewModel::changeMasterPassword,
-                onLockNow = viewModel::lockNow
+                onLockNow = viewModel::lockNow,
+                onOpenReleaseNotes = viewModel::openReleaseNotes
             )
         }
 
@@ -280,5 +283,13 @@ private fun VaultAppNavHost(viewModel: VaultViewModel) {
                 onBack = { navController.popBackStack() }
             )
         }
+    }
+
+    if (uiState.showReleaseNotesDialog) {
+        ReleaseNotesDialog(
+            currentVersionName = uiState.appVersionName,
+            isAutoUpdatePrompt = uiState.isAutoReleaseNotesPrompt,
+            onDismiss = viewModel::dismissReleaseNotes
+        )
     }
 }

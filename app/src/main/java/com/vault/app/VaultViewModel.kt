@@ -10,6 +10,7 @@ import com.vault.app.crypto.UnlockedVault
 import com.vault.app.crypto.VaultFileManager
 import com.vault.app.data.DEFAULT_GROUP_NAME
 import com.vault.app.data.PasswordItem
+import com.vault.app.data.ReleaseNotes
 import com.vault.app.data.VaultData
 import com.vault.app.data.YamlConverter
 import kotlinx.coroutines.Dispatchers
@@ -28,7 +29,10 @@ data class VaultUiState(
     val vaultData: VaultData = VaultData(),
     val selectedGroup: String? = null, // null represents "全部"
     val searchQuery: String = "",
-    val exportedYamlPreview: String = ""
+    val exportedYamlPreview: String = "",
+    val appVersionName: String = ReleaseNotes.CURRENT_VERSION_NAME,
+    val showReleaseNotesDialog: Boolean = false,
+    val isAutoReleaseNotesPrompt: Boolean = false
 )
 
 sealed class EncImportOutcome {
@@ -54,7 +58,17 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     private var pendingEncMerge: PendingEncMerge? = null
 
     private val _uiState = MutableStateFlow(
-        VaultUiState(hasAnyVault = fileManager.hasAnyVault())
+        run {
+            val appContext = application.applicationContext
+            val currentVersion = ReleaseNotes.readCurrentVersion(appContext)
+            val shouldPrompt = ReleaseNotes.shouldAutoPrompt(appContext)
+            VaultUiState(
+                hasAnyVault = fileManager.hasAnyVault(),
+                appVersionName = currentVersion.versionName,
+                showReleaseNotesDialog = shouldPrompt,
+                isAutoReleaseNotesPrompt = shouldPrompt
+            )
+        }
     )
     val uiState: StateFlow<VaultUiState> = _uiState.asStateFlow()
 
@@ -169,6 +183,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         clearSensitiveSession()
         cancelPendingEncMerge()
         val hasVault = fileManager.hasAnyVault()
+        val current = _uiState.value
         _uiState.value = VaultUiState(
             isUnlocked = false,
             hasAnyVault = hasVault,
@@ -176,8 +191,30 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             vaultData = VaultData(),
             selectedGroup = null,
             searchQuery = "",
-            exportedYamlPreview = ""
+            exportedYamlPreview = "",
+            appVersionName = current.appVersionName,
+            showReleaseNotesDialog = current.showReleaseNotesDialog,
+            isAutoReleaseNotesPrompt = current.isAutoReleaseNotesPrompt
         )
+    }
+
+    fun openReleaseNotes() {
+        _uiState.update {
+            it.copy(
+                showReleaseNotesDialog = true,
+                isAutoReleaseNotesPrompt = false
+            )
+        }
+    }
+
+    fun dismissReleaseNotes() {
+        ReleaseNotes.markCurrentVersionSeen(getApplication())
+        _uiState.update {
+            it.copy(
+                showReleaseNotesDialog = false,
+                isAutoReleaseNotesPrompt = false
+            )
+        }
     }
 
     fun updateSearchQuery(query: String) {

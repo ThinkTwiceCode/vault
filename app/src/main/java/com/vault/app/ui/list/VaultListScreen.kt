@@ -99,7 +99,8 @@ fun VaultListScreen(
     onRenameGroup: (String, String, (Result<Unit>) -> Unit) -> Unit,
     onDeleteGroup: (String, (Result<Unit>) -> Unit) -> Unit,
     onChangeMasterPassword: (CharArray, (Result<Unit>) -> Unit) -> Unit,
-    onLockNow: () -> Unit
+    onLockNow: () -> Unit,
+    onOpenReleaseNotes: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -255,6 +256,13 @@ fun VaultListScreen(
                                 onClick = {
                                     menuExpanded = false
                                     showChangePasswordDialog = true
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("版本功能说明 (v${uiState.appVersionName})") },
+                                onClick = {
+                                    menuExpanded = false
+                                    onOpenReleaseNotes()
                                 }
                             )
                             DropdownMenuItem(

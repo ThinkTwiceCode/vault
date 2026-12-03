@@ -10,6 +10,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,10 +28,12 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -84,7 +87,8 @@ fun UnlockScreen(
     onStartEncImport: (ByteArray, CharArray, (Result<EncImportOutcome>) -> Unit) -> Unit,
     onConfirmEncMerge: ((Result<Int>) -> Unit) -> Unit,
     onCancelEncMerge: () -> Unit,
-    onOpenYamlImport: () -> Unit
+    onOpenYamlImport: () -> Unit,
+    onOpenReleaseNotes: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -242,6 +246,19 @@ fun UnlockScreen(
                         }
                     }
 
+                    TextButton(
+                        onClick = onOpenReleaseNotes,
+                        contentPadding = PaddingValues(horizontal = 8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Info,
+                            contentDescription = "查看版本功能说明",
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(3.dp))
+                        Text("说明", maxLines = 1, softWrap = false)
+                    }
+
                     Box {
                         IconButton(onClick = { menuExpanded = true }) {
                             Icon(Icons.Filled.MoreVert, contentDescription = "更多操作")
@@ -273,6 +290,14 @@ fun UnlockScreen(
                                 onClick = {
                                     menuExpanded = false
                                     onOpenYamlImport()
+                                }
+                            )
+                            HorizontalDivider()
+                            DropdownMenuItem(
+                                text = { Text("版本功能说明 (v${uiState.appVersionName})") },
+                                onClick = {
+                                    menuExpanded = false
+                                    onOpenReleaseNotes()
                                 }
                             )
                         }
