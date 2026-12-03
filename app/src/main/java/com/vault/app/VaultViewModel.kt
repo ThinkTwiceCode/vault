@@ -259,15 +259,18 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun importYaml(yamlText: String, onResult: (Result<Int>) -> Unit) {
+        _uiState.update { it.copy(isBusy = true) }
         viewModelScope.launch(Dispatchers.IO) {
             val parseResult = runCatching { YamlConverter.importFromYaml(yamlText) }
             val imported = parseResult.getOrElse { error ->
+                _uiState.update { it.copy(isBusy = false) }
                 withContext(Dispatchers.Main) { onResult(Result.failure(error)) }
                 return@launch
             }
             val currentFile = activeVaultFile
             val currentPass = activeMasterPassword
             if (currentFile == null || currentPass == null) {
+                _uiState.update { it.copy(isBusy = false) }
                 withContext(Dispatchers.Main) {
                     onResult(Result.failure(IllegalStateException("当前未解锁密码库")))
                 }
@@ -282,10 +285,50 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
             val saveResult = runCatching {
                 fileManager.saveVault(currentFile, currentPass, merged)
-                _uiState.update { it.copy(vaultData = merged) }
+                _uiState.update { it.copy(vaultData = merged, isBusy = false) }
                 imported.items.size
+            }.onFailure {
+                _uiState.update { state -> state.copy(isBusy = false) }
             }
             withContext(Dispatchers.Main) { onResult(saveResult) }
+        }
+    }
+
+    fun importYamlAsNewVault(
+        yamlText: String,
+        password: CharArray,
+        onResult: (Result<Int>) -> Unit
+    ) {
+        if (password.isEmpty()) {
+            onResult(Result.failure(IllegalArgumentException("主密钥不能为空")))
+            return
+        }
+        val secret = password.copyOf()
+        _uiState.update { it.copy(isBusy = true) }
+
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = runCatching {
+                val imported = YamlConverter.importFromYaml(yamlText)
+                val created = fileManager.createVault(secret, imported)
+                clearSensitiveSession()
+                activeVaultFile = created.file
+                activeMasterPassword = secret.copyOf()
+                _uiState.update {
+                    it.copy(
+                        isUnlocked = true,
+                        hasAnyVault = true,
+                        isBusy = false,
+                        vaultData = created.data,
+                        selectedGroup = null,
+                        searchQuery = ""
+                    )
+                }
+                created.data.items.size
+            }.onFailure {
+                _uiState.update { state -> state.copy(isBusy = false) }
+            }
+            CryptoEngine.wipe(secret)
+            withContext(Dispatchers.Main) { onResult(result) }
         }
     }
 

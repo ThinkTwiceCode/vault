@@ -56,7 +56,13 @@ object YamlConverter {
     }
 
     fun importFromYaml(yamlText: String): VaultData {
+        if (yamlText.isBlank()) {
+            throw IllegalArgumentException("YAML 内容不能为空")
+        }
         val doc = yaml.decodeFromString<YamlVaultDocument>(yamlText)
+        if (doc.groups.isEmpty()) {
+            throw IllegalArgumentException("未检测到有效的 groups 分组结构，请检查 YAML 格式")
+        }
         val groupNames = LinkedHashSet<String>()
         val importedItems = mutableListOf<PasswordItem>()
 

@@ -28,6 +28,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.vault.app.ui.detail.ItemDetailScreen
 import com.vault.app.ui.export.ExportPreviewScreen
+import com.vault.app.ui.importyaml.ImportYamlScreen
 import com.vault.app.ui.list.VaultListScreen
 import com.vault.app.ui.theme.VaultTheme
 import com.vault.app.ui.unlock.UnlockScreen
@@ -111,6 +112,8 @@ private object Routes {
     const val DETAIL_NEW = "detail/new"
     const val DETAIL_EDIT = "detail/{itemId}"
     const val EXPORT_YAML = "export_yaml"
+    const val IMPORT_YAML = "import_yaml"
+    const val IMPORT_YAML_NEW = "import_yaml_new"
 }
 
 @Composable
@@ -156,13 +159,24 @@ private fun VaultAppNavHost(viewModel: VaultViewModel) {
                 },
                 onImportEnc = { bytes, onResult ->
                     viewModel.importEncryptedVault(bytes, onResult)
+                },
+                onOpenYamlImport = {
+                    navController.navigate(Routes.IMPORT_YAML_NEW)
                 }
             )
         }
 
-        composable(Routes.LIST) {
+        composable(Routes.LIST) { backStackEntry ->
+            val importMessage by backStackEntry.savedStateHandle
+                .getStateFlow<String?>("import_message", null)
+                .collectAsStateWithLifecycle()
+
             VaultListScreen(
                 uiState = uiState,
+                pendingMessage = importMessage,
+                onConsumePendingMessage = {
+                    backStackEntry.savedStateHandle["import_message"] = null
+                },
                 onSearchQueryChange = viewModel::updateSearchQuery,
                 onSelectGroup = viewModel::selectGroup,
                 onItemClick = { itemId ->
@@ -175,8 +189,10 @@ private fun VaultAppNavHost(viewModel: VaultViewModel) {
                     viewModel.prepareYamlExport()
                     navController.navigate(Routes.EXPORT_YAML)
                 },
+                onOpenYamlImport = {
+                    navController.navigate(Routes.IMPORT_YAML)
+                },
                 onReadActiveEncBytes = viewModel::readActiveVaultEncryptedBytes,
-                onImportYaml = viewModel::importYaml,
                 onImportEnc = viewModel::importEncryptedVault,
                 onAddGroup = viewModel::addGroup,
                 onRenameGroup = viewModel::renameGroup,
@@ -227,6 +243,39 @@ private fun VaultAppNavHost(viewModel: VaultViewModel) {
                     viewModel.clearYamlPreview()
                     navController.popBackStack()
                 }
+            )
+        }
+
+        composable(Routes.IMPORT_YAML) {
+            ImportYamlScreen(
+                isBusy = uiState.isBusy,
+                isNewVaultMode = false,
+                onImportIntoCurrentVault = viewModel::importYaml,
+                onCreateVaultFromYaml = viewModel::importYamlAsNewVault,
+                onImportSuccess = { count ->
+                    navController.previousBackStackEntry
+                        ?.savedStateHandle
+                        ?.set("import_message", "成功导入 $count 条密码记录")
+                    navController.popBackStack()
+                },
+                onBack = { navController.popBackStack() }
+            )
+        }
+
+        composable(Routes.IMPORT_YAML_NEW) {
+            ImportYamlScreen(
+                isBusy = uiState.isBusy,
+                isNewVaultMode = true,
+                onImportIntoCurrentVault = viewModel::importYaml,
+                onCreateVaultFromYaml = viewModel::importYamlAsNewVault,
+                onImportSuccess = { count ->
+                    navController.navigate(Routes.LIST) {
+                        popUpTo(Routes.UNLOCK) { inclusive = true }
+                    }
+                    navController.getBackStackEntry(Routes.LIST)
+                        .savedStateHandle["import_message"] = "已创建密码库并导入 $count 条密码记录"
+                },
+                onBack = { navController.popBackStack() }
             )
         }
     }

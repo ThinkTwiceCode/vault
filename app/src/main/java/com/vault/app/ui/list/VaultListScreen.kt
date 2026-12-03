@@ -55,6 +55,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -79,13 +80,15 @@ import java.time.LocalDate
 @Composable
 fun VaultListScreen(
     uiState: VaultUiState,
+    pendingMessage: String? = null,
+    onConsumePendingMessage: () -> Unit = {},
     onSearchQueryChange: (String) -> Unit,
     onSelectGroup: (String?) -> Unit,
     onItemClick: (String) -> Unit,
     onAddItemClick: () -> Unit,
     onOpenYamlExport: () -> Unit,
+    onOpenYamlImport: () -> Unit,
     onReadActiveEncBytes: () -> ByteArray?,
-    onImportYaml: (String, (Result<Int>) -> Unit) -> Unit,
     onImportEnc: (ByteArray, (Result<Unit>) -> Unit) -> Unit,
     onAddGroup: (String, (Result<Unit>) -> Unit) -> Unit,
     onRenameGroup: (String, String, (Result<Unit>) -> Unit) -> Unit,
@@ -96,6 +99,13 @@ fun VaultListScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(pendingMessage) {
+        if (!pendingMessage.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(pendingMessage)
+            onConsumePendingMessage()
+        }
+    }
 
     var menuExpanded by remember { mutableStateOf(false) }
     var showGroupDialog by remember { mutableStateOf(false) }
@@ -116,31 +126,6 @@ fun VaultListScreen(
                 }.isSuccess
                 scope.launch {
                     snackbarHostState.showSnackbar(if (ok) "加密库 .enc 导出成功" else "导出失败")
-                }
-            }
-        }
-    }
-
-    // SAF: Import YAML file
-    val importYamlLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri: Uri? ->
-        if (uri != null) {
-            val text = runCatching {
-                context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)
-                    ?.use { it.readText() }
-            }.getOrNull()
-            if (text == null) {
-                scope.launch { snackbarHostState.showSnackbar("无法读取 YAML 文件") }
-            } else {
-                onImportYaml(text) { result ->
-                    scope.launch {
-                        result.onSuccess { count ->
-                            snackbarHostState.showSnackbar("成功导入 $count 条密码记录")
-                        }.onFailure { err ->
-                            snackbarHostState.showSnackbar("YAML 解析失败：${err.message ?: "格式错误"}")
-                        }
-                    }
                 }
             }
         }
@@ -247,10 +232,10 @@ fun VaultListScreen(
                             )
                             HorizontalDivider()
                             DropdownMenuItem(
-                                text = { Text("导入 YAML") },
+                                text = { Text("导入 .yaml 明文库") },
                                 onClick = {
                                     menuExpanded = false
-                                    importYamlLauncher.launch(arrayOf("*/*"))
+                                    onOpenYamlImport()
                                 }
                             )
                             DropdownMenuItem(

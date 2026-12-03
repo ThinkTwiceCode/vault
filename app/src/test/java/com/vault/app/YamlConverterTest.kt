@@ -5,6 +5,7 @@ import com.vault.app.data.PasswordItem
 import com.vault.app.data.VaultData
 import com.vault.app.data.YamlConverter
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -53,5 +54,39 @@ class YamlConverterTest {
         assertEquals("P@ssw0rd!Example", github.password)
         assertEquals("https://github.com", github.url)
         assertEquals("开启 2FA，恢复码存放在本地", github.note)
+    }
+
+    @Test
+    fun importFromYaml_editedMinimalYaml_fillsDefaults() {
+        val pastedYaml = """
+            version: 2
+            groups:
+            - name: "常用账号"
+              items:
+              - name: "邮箱"
+                account: "me@example.com"
+                password: "secret"
+        """.trimIndent()
+
+        val restored = YamlConverter.importFromYaml(pastedYaml)
+        assertTrue(restored.groups.contains("常用账号"))
+        assertTrue(restored.groups.contains(DEFAULT_GROUP_NAME))
+        assertEquals(1, restored.items.size)
+        val item = restored.items.first()
+        assertEquals("常用账号", item.group)
+        assertEquals("邮箱", item.name)
+        assertEquals("me@example.com", item.account)
+        assertEquals("secret", item.password)
+        assertTrue(item.updatedAt.isNotBlank())
+    }
+
+    @Test
+    fun importFromYaml_blankOrMissingGroups_throwsException() {
+        assertThrows(IllegalArgumentException::class.java) {
+            YamlConverter.importFromYaml("   \n  ")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            YamlConverter.importFromYaml("version: 2\nfoo: bar")
+        }
     }
 }

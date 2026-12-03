@@ -86,16 +86,16 @@ class VaultFileManager(private val vaultsDir: File) {
     }
 
     /**
-     * Creates a brand-new isolated `.enc` vault after verifying the master key does not collide with existing vaults.
+     * Creates a brand-new isolated `.enc` vault with [initialData] after verifying the master key does not collide with existing vaults.
      */
-    fun createVault(password: CharArray): UnlockedVault {
+    fun createVault(password: CharArray, initialData: VaultData = VaultData()): UnlockedVault {
         if (isPasswordDuplicate(password)) {
             throw DuplicateMasterKeyException()
         }
         val file = File(vaultsDir, "vault_${UUID.randomUUID()}.enc")
-        val initialData = VaultData().normalized()
-        saveVault(file, password, initialData)
-        return UnlockedVault(file = file, data = initialData)
+        val normalizedData = initialData.normalized()
+        saveVault(file, password, normalizedData)
+        return UnlockedVault(file = file, data = normalizedData)
     }
 
     /**

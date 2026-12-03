@@ -78,7 +78,8 @@ fun UnlockScreen(
     uiState: VaultUiState,
     onUnlock: (CharArray, (Boolean) -> Unit) -> Unit,
     onCreateVault: (CharArray, (Result<Unit>) -> Unit) -> Unit,
-    onImportEnc: (ByteArray, (Result<Unit>) -> Unit) -> Unit
+    onImportEnc: (ByteArray, (Result<Unit>) -> Unit) -> Unit,
+    onOpenYamlImport: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -262,6 +263,13 @@ fun UnlockScreen(
                                 onClick = {
                                     menuExpanded = false
                                     importEncLauncher.launch(arrayOf("*/*"))
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("导入 .yaml 明文库") },
+                                onClick = {
+                                    menuExpanded = false
+                                    onOpenYamlImport()
                                 }
                             )
                         }
