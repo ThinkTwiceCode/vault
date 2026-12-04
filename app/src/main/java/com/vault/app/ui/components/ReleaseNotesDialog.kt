@@ -11,12 +11,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,7 +31,7 @@ fun ReleaseNotesDialog(
     val entries = ReleaseNotes.versions
     val latest = entries.firstOrNull()
 
-    AlertDialog(
+    VaultAlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Row(
@@ -45,7 +43,7 @@ fun ReleaseNotesDialog(
                     fontWeight = FontWeight.SemiBold
                 )
                 Surface(
-                    shape = RoundedCornerShape(6.dp),
+                    shape = RoundedCornerShape(10.dp),
                     color = MaterialTheme.colorScheme.primaryContainer
                 ) {
                     Text(
@@ -141,9 +139,7 @@ fun ReleaseNotesDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("我知道了")
-            }
+            VaultDialogConfirmButton(text = "我知道了", onClick = onDismiss)
         }
     )
 }

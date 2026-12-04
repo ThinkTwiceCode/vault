@@ -2,6 +2,8 @@ package com.vault.app.ui.detail
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,7 +12,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -22,12 +26,14 @@ import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -37,8 +43,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -57,6 +63,10 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.vault.app.data.DEFAULT_GROUP_NAME
 import com.vault.app.data.PasswordItem
+import com.vault.app.ui.components.VaultAlertDialog
+import com.vault.app.ui.components.VaultDialogCancelButton
+import com.vault.app.ui.components.VaultDialogConfirmButton
+import com.vault.app.ui.components.VaultDialogFieldShape
 import com.vault.app.util.ClipboardHelper
 import com.vault.app.util.PasswordGenerator
 import kotlinx.coroutines.launch
@@ -187,176 +197,354 @@ fun ItemDetailScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Group dropdown
-            ExposedDropdownMenuBox(
-                expanded = groupMenuExpanded && isEditing,
-                onExpandedChange = { if (isEditing) groupMenuExpanded = !groupMenuExpanded }
-            ) {
-                OutlinedTextField(
-                    value = group,
-                    onValueChange = {},
-                    readOnly = true,
-                    enabled = isEditing,
-                    label = { Text("群组") },
-                    trailingIcon = {
-                        if (isEditing) {
-                            ExposedDropdownMenuDefaults.TrailingIcon(expanded = groupMenuExpanded)
-                        }
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .menuAnchor(MenuAnchorType.PrimaryNotEditable)
-                )
-                ExposedDropdownMenu(
-                    expanded = groupMenuExpanded && isEditing,
-                    onDismissRequest = { groupMenuExpanded = false }
+            if (!isEditing) {
+                // View mode: clean unified bordered detail card matching list card style
+                Card(
+                    shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    availableGroups.forEach { option ->
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                                .padding(horizontal = 14.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "群组",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer
+                            ) {
+                                Text(
+                                    text = group,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+
+                        DetailFieldRow(
+                            label = "名称",
+                            value = name,
+                            onCopy = if (name.isNotEmpty()) ({ copyField("名称", name, false) }) else null
+                        )
+
+                        if (account.isNotBlank()) {
+                            DetailRowDivider()
+                            DetailFieldRow(
+                                label = "账号",
+                                value = account,
+                                onCopy = { copyField("账号", account, false) }
+                            )
+                        }
+
+                        if (password.isNotEmpty()) {
+                            DetailRowDivider()
+                            DetailFieldRow(
+                                label = "密码",
+                                value = if (passwordVisible) password else "•".repeat(password.length.coerceIn(6, 16)),
+                                isMonospace = passwordVisible,
+                                extraActions = {
+                                    IconButton(
+                                        onClick = { passwordVisible = !passwordVisible },
+                                        modifier = Modifier.size(36.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (passwordVisible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                            contentDescription = if (passwordVisible) "隐藏密码" else "显示密码",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                },
+                                onCopy = { copyField("密码", password, true) }
+                            )
+                        }
+
+                        if (url.isNotBlank()) {
+                            DetailRowDivider()
+                            DetailFieldRow(
+                                label = "网址",
+                                value = url,
+                                extraActions = {
+                                    IconButton(
+                                        onClick = { openUrlInBrowser(url) },
+                                        modifier = Modifier.size(36.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.OpenInBrowser,
+                                            contentDescription = "打开网址",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                },
+                                onCopy = { copyField("网址", url, false) }
+                            )
+                        }
+
+                        if (note.isNotBlank()) {
+                            DetailRowDivider()
+                            DetailFieldRow(
+                                label = "备注",
+                                value = note,
+                                onCopy = { copyField("备注", note, false) }
+                            )
+                        }
+                    }
+                }
+            } else {
+                // Edit / Create mode: unified 12dp rounded OutlinedTextFields & matching dropdown menu
+                ExposedDropdownMenuBox(
+                    expanded = groupMenuExpanded,
+                    onExpandedChange = { groupMenuExpanded = !groupMenuExpanded }
+                ) {
+                    OutlinedTextField(
+                        value = group,
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("群组") },
+                        shape = VaultDialogFieldShape,
+                        trailingIcon = {
+                            ExposedDropdownMenuDefaults.TrailingIcon(expanded = groupMenuExpanded)
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                    )
+                    ExposedDropdownMenu(
+                        expanded = groupMenuExpanded,
+                        onDismissRequest = { groupMenuExpanded = false },
+                        shape = RoundedCornerShape(14.dp),
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 0.dp,
+                        shadowElevation = 6.dp,
+                        border = BorderStroke(
+                            0.5.dp,
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                        )
+                    ) {
+                        availableGroups.forEach { option ->
+                            DropdownMenuItem(
+                                text = { Text(option) },
+                                onClick = {
+                                    group = option
+                                    groupMenuExpanded = false
+                                }
+                            )
+                        }
+                        HorizontalDivider(
+                            thickness = 0.5.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                        )
                         DropdownMenuItem(
-                            text = { Text(option) },
+                            text = {
+                                Text(
+                                    text = "+ 新建群组",
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            },
                             onClick = {
-                                group = option
                                 groupMenuExpanded = false
+                                showNewGroupDialog = true
                             }
                         )
                     }
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                text = "+ 新建群组",
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.Medium
-                            )
-                        },
-                        onClick = {
-                            groupMenuExpanded = false
-                            showNewGroupDialog = true
-                        }
-                    )
                 }
+
+                // Name (required)
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = {
+                        name = it
+                        nameError = false
+                    },
+                    isError = nameError,
+                    label = { Text("名称 *") },
+                    singleLine = true,
+                    shape = VaultDialogFieldShape,
+                    trailingIcon = {
+                        if (name.isNotEmpty()) {
+                            IconButton(
+                                onClick = { copyField("名称", name, false) },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(
+                                    Icons.Filled.ContentCopy,
+                                    contentDescription = "复制名称",
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                // Account
+                OutlinedTextField(
+                    value = account,
+                    onValueChange = { account = it },
+                    label = { Text("账号") },
+                    singleLine = true,
+                    shape = VaultDialogFieldShape,
+                    trailingIcon = {
+                        if (account.isNotEmpty()) {
+                            IconButton(
+                                onClick = { copyField("账号", account, false) },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(
+                                    Icons.Filled.ContentCopy,
+                                    contentDescription = "复制账号",
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                // Password with compact 36dp visibility toggle, generator, and sensitive copy
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text("密码") },
+                    singleLine = true,
+                    shape = VaultDialogFieldShape,
+                    visualTransformation = if (passwordVisible) {
+                        VisualTransformation.None
+                    } else {
+                        PasswordVisualTransformation()
+                    },
+                    trailingIcon = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(end = 4.dp)
+                        ) {
+                            IconButton(
+                                onClick = { showGeneratorDialog = true },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(
+                                    Icons.Filled.Casino,
+                                    contentDescription = "生成强密码",
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = { passwordVisible = !passwordVisible },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (passwordVisible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                    contentDescription = if (passwordVisible) "隐藏密码" else "显示密码",
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            if (password.isNotEmpty()) {
+                                IconButton(
+                                    onClick = { copyField("密码", password, true) },
+                                    modifier = Modifier.size(36.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Filled.ContentCopy,
+                                        contentDescription = "复制密码",
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                // URL with external browser button + copy
+                OutlinedTextField(
+                    value = url,
+                    onValueChange = { url = it },
+                    label = { Text("网址") },
+                    singleLine = true,
+                    shape = VaultDialogFieldShape,
+                    trailingIcon = {
+                        if (url.isNotBlank()) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(end = 4.dp)
+                            ) {
+                                IconButton(
+                                    onClick = { openUrlInBrowser(url) },
+                                    modifier = Modifier.size(36.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Filled.OpenInBrowser,
+                                        contentDescription = "打开网址",
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { copyField("网址", url, false) },
+                                    modifier = Modifier.size(36.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Filled.ContentCopy,
+                                        contentDescription = "复制网址",
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                // Note (multi-line)
+                OutlinedTextField(
+                    value = note,
+                    onValueChange = { note = it },
+                    label = { Text("备注") },
+                    minLines = 3,
+                    maxLines = 8,
+                    shape = VaultDialogFieldShape,
+                    trailingIcon = {
+                        if (note.isNotBlank()) {
+                            IconButton(
+                                onClick = { copyField("备注", note, false) },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(
+                                    Icons.Filled.ContentCopy,
+                                    contentDescription = "复制备注",
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
-
-            // Name (required)
-            OutlinedTextField(
-                value = name,
-                onValueChange = {
-                    name = it
-                    nameError = false
-                },
-                readOnly = !isEditing,
-                isError = nameError,
-                label = { Text("名称 *") },
-                singleLine = true,
-                trailingIcon = {
-                    if (name.isNotEmpty()) {
-                        IconButton(onClick = { copyField("名称", name, false) }) {
-                            Icon(Icons.Filled.ContentCopy, contentDescription = "复制名称")
-                        }
-                    }
-                },
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            // Account
-            OutlinedTextField(
-                value = account,
-                onValueChange = { account = it },
-                readOnly = !isEditing,
-                label = { Text("账号") },
-                singleLine = true,
-                trailingIcon = {
-                    if (account.isNotEmpty()) {
-                        IconButton(onClick = { copyField("账号", account, false) }) {
-                            Icon(Icons.Filled.ContentCopy, contentDescription = "复制账号")
-                        }
-                    }
-                },
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            // Password with visibility toggle, generator, and sensitive copy
-            OutlinedTextField(
-                value = password,
-                onValueChange = { password = it },
-                readOnly = !isEditing,
-                label = { Text("密码") },
-                singleLine = true,
-                visualTransformation = if (passwordVisible) {
-                    VisualTransformation.None
-                } else {
-                    PasswordVisualTransformation()
-                },
-                trailingIcon = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (isEditing) {
-                            IconButton(onClick = { showGeneratorDialog = true }) {
-                                Icon(Icons.Filled.Casino, contentDescription = "生成强密码")
-                            }
-                        }
-                        IconButton(onClick = { passwordVisible = !passwordVisible }) {
-                            Icon(
-                                imageVector = if (passwordVisible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                                contentDescription = if (passwordVisible) "隐藏密码" else "显示密码"
-                            )
-                        }
-                        if (password.isNotEmpty()) {
-                            IconButton(onClick = { copyField("密码", password, true) }) {
-                                Icon(Icons.Filled.ContentCopy, contentDescription = "复制密码")
-                            }
-                        }
-                    }
-                },
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            // URL with external browser button + copy
-            OutlinedTextField(
-                value = url,
-                onValueChange = { url = it },
-                readOnly = !isEditing,
-                label = { Text("网址") },
-                singleLine = true,
-                trailingIcon = {
-                    if (url.isNotBlank()) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = { openUrlInBrowser(url) }) {
-                                Icon(Icons.Filled.OpenInBrowser, contentDescription = "打开网址")
-                            }
-                            IconButton(onClick = { copyField("网址", url, false) }) {
-                                Icon(Icons.Filled.ContentCopy, contentDescription = "复制网址")
-                            }
-                        }
-                    }
-                },
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            // Note (multi-line)
-            OutlinedTextField(
-                value = note,
-                onValueChange = { note = it },
-                readOnly = !isEditing,
-                label = { Text("备注") },
-                minLines = 3,
-                maxLines = 8,
-                trailingIcon = {
-                    if (note.isNotBlank()) {
-                        IconButton(onClick = { copyField("备注", note, false) }) {
-                            Icon(Icons.Filled.ContentCopy, contentDescription = "复制备注")
-                        }
-                    }
-                },
-                modifier = Modifier.fillMaxWidth()
-            )
 
             if (existingItem != null && existingItem.updatedAt.isNotBlank()) {
                 Text(
                     text = "最后更新：${existingItem.updatedAt}",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 4.dp)
                 )
             }
 
@@ -366,19 +554,23 @@ fun ItemDetailScreen(
 
     if (showNewGroupDialog) {
         var customGroupInput by remember { mutableStateOf("") }
-        AlertDialog(
+        VaultAlertDialog(
             onDismissRequest = { showNewGroupDialog = false },
-            title = { Text("新建群组") },
+            title = { Text("新建群组", fontWeight = FontWeight.SemiBold) },
             text = {
                 OutlinedTextField(
                     value = customGroupInput,
                     onValueChange = { customGroupInput = it },
                     label = { Text("群组名称") },
-                    singleLine = true
+                    singleLine = true,
+                    shape = VaultDialogFieldShape,
+                    modifier = Modifier.fillMaxWidth()
                 )
             },
             confirmButton = {
-                TextButton(
+                VaultDialogConfirmButton(
+                    text = "确定",
+                    enabled = customGroupInput.trim().isNotEmpty(),
                     onClick = {
                         val trimmed = customGroupInput.trim()
                         if (trimmed.isNotEmpty()) {
@@ -386,31 +578,31 @@ fun ItemDetailScreen(
                             showNewGroupDialog = false
                         }
                     }
-                ) { Text("确定") }
+                )
             },
             dismissButton = {
-                TextButton(onClick = { showNewGroupDialog = false }) { Text("取消") }
+                VaultDialogCancelButton(onClick = { showNewGroupDialog = false })
             }
         )
     }
 
     if (showDeleteConfirm && existingItem != null) {
-        AlertDialog(
+        VaultAlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
-            title = { Text("确认删除") },
+            title = { Text("确认删除", fontWeight = FontWeight.SemiBold) },
             text = { Text("确定要永久删除「${existingItem.name}」吗？此操作无法撤销。") },
             confirmButton = {
-                TextButton(
+                VaultDialogConfirmButton(
+                    text = "删除",
+                    isDestructive = true,
                     onClick = {
                         showDeleteConfirm = false
                         onDelete(existingItem.id)
                     }
-                ) {
-                    Text("删除", color = MaterialTheme.colorScheme.error)
-                }
+                )
             },
             dismissButton = {
-                TextButton(onClick = { showDeleteConfirm = false }) { Text("取消") }
+                VaultDialogCancelButton(onClick = { showDeleteConfirm = false })
             }
         )
     }
@@ -424,6 +616,65 @@ fun ItemDetailScreen(
             },
             onDismiss = { showGeneratorDialog = false }
         )
+    }
+}
+
+@Composable
+private fun DetailRowDivider() {
+    HorizontalDivider(
+        thickness = 0.5.dp,
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+        modifier = Modifier.padding(horizontal = 14.dp)
+    )
+}
+
+@Composable
+private fun DetailFieldRow(
+    label: String,
+    value: String,
+    isMonospace: Boolean = false,
+    extraActions: (@Composable () -> Unit)? = null,
+    onCopy: (() -> Unit)? = null
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontFamily = if (isMonospace) FontFamily.Monospace else FontFamily.Default
+                ),
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+        if (extraActions != null) {
+            extraActions()
+        }
+        if (onCopy != null) {
+            IconButton(
+                onClick = onCopy,
+                modifier = Modifier.size(36.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.ContentCopy,
+                    contentDescription = "复制$label",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
     }
 }
 
@@ -454,15 +705,16 @@ private fun PasswordGeneratorDialog(
         )
     }
 
-    AlertDialog(
+    VaultAlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("随机强密码生成器") },
+        title = { Text("随机强密码生成器", fontWeight = FontWeight.SemiBold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = preview,
                     onValueChange = {},
                     readOnly = true,
+                    shape = VaultDialogFieldShape,
                     textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace),
                     trailingIcon = {
                         IconButton(onClick = regenerate) {
@@ -490,10 +742,13 @@ private fun PasswordGeneratorDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onUsePassword(preview) }) { Text("填入密码") }
+            VaultDialogConfirmButton(
+                text = "填入密码",
+                onClick = { onUsePassword(preview) }
+            )
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
+            VaultDialogCancelButton(onClick = onDismiss)
         }
     )
 }

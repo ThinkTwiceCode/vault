@@ -31,7 +31,6 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -45,7 +44,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -75,6 +73,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.vault.app.data.DEFAULT_GROUP_NAME
 import com.vault.app.data.PasswordItem
+import com.vault.app.ui.components.VaultAlertDialog
+import com.vault.app.ui.components.VaultDialogCancelButton
+import com.vault.app.ui.components.VaultDialogConfirmButton
+import com.vault.app.ui.components.VaultDialogFieldShape
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -532,12 +534,12 @@ fun GroupManagementScreen(
                 }
             }
         }
-        AlertDialog(
+        VaultAlertDialog(
             onDismissRequest = {
                 renamingGroup = null
                 renameError = null
             },
-            title = { Text("重命名群组") },
+            title = { Text("重命名群组", fontWeight = FontWeight.SemiBold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedTextField(
@@ -549,6 +551,7 @@ fun GroupManagementScreen(
                         singleLine = true,
                         isError = renameError != null,
                         label = { Text("新名称") },
+                        shape = VaultDialogFieldShape,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = { submitRename() }),
                         modifier = Modifier.fillMaxWidth()
@@ -563,15 +566,15 @@ fun GroupManagementScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = submitRename) { Text("保存") }
+                VaultDialogConfirmButton(text = "保存", onClick = submitRename)
             },
             dismissButton = {
-                TextButton(
+                VaultDialogCancelButton(
                     onClick = {
                         renamingGroup = null
                         renameError = null
                     }
-                ) { Text("取消") }
+                )
             }
         )
     }
@@ -579,9 +582,9 @@ fun GroupManagementScreen(
     val targetDelete = deletingGroup
     if (targetDelete != null) {
         val count = itemCounts[targetDelete] ?: 0
-        AlertDialog(
+        VaultAlertDialog(
             onDismissRequest = { deletingGroup = null },
-            title = { Text("删除群组") },
+            title = { Text("删除群组", fontWeight = FontWeight.SemiBold) },
             text = {
                 Text(
                     if (count > 0) {
@@ -592,7 +595,9 @@ fun GroupManagementScreen(
                 )
             },
             confirmButton = {
-                TextButton(
+                VaultDialogConfirmButton(
+                    text = "删除",
+                    isDestructive = true,
                     onClick = {
                         onDeleteGroup(targetDelete) { res ->
                             deletingGroup = null
@@ -603,10 +608,10 @@ fun GroupManagementScreen(
                             }
                         }
                     }
-                ) { Text("删除", color = MaterialTheme.colorScheme.error) }
+                )
             },
             dismissButton = {
-                TextButton(onClick = { deletingGroup = null }) { Text("取消") }
+                VaultDialogCancelButton(onClick = { deletingGroup = null })
             }
         )
     }

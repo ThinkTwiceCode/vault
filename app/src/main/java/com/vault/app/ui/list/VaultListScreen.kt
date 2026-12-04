@@ -57,7 +57,6 @@ import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.UploadFile
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FloatingActionButton
@@ -71,7 +70,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -95,6 +93,10 @@ import com.vault.app.VaultUiState
 import com.vault.app.crypto.CryptoEngine
 import com.vault.app.data.PasswordItem
 import com.vault.app.ui.components.EncImportFlowDialog
+import com.vault.app.ui.components.VaultAlertDialog
+import com.vault.app.ui.components.VaultDialogCancelButton
+import com.vault.app.ui.components.VaultDialogConfirmButton
+import com.vault.app.ui.components.VaultDialogFieldShape
 import com.vault.app.ui.components.VaultDropdownMenu
 import com.vault.app.ui.components.VaultMenuDivider
 import com.vault.app.ui.components.VaultMenuItem
@@ -357,7 +359,11 @@ fun VaultListScreen(
             }
         },
         floatingActionButton = {
-            FloatingActionButton(onClick = onAddItemClick) {
+            FloatingActionButton(
+                onClick = onAddItemClick,
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary
+            ) {
                 Icon(Icons.Filled.Add, contentDescription = "新增密码")
             }
         }
@@ -811,7 +817,7 @@ private fun PasswordItemRow(
                 if (showGroupBadge) {
                     Spacer(modifier = Modifier.width(6.dp))
                     Surface(
-                        shape = RoundedCornerShape(4.dp),
+                        shape = RoundedCornerShape(10.dp),
                         color = MaterialTheme.colorScheme.secondaryContainer
                     ) {
                         Text(
@@ -883,9 +889,9 @@ private fun ChangeMasterPasswordDialog(
     var confirmKey by remember { mutableStateOf("") }
     var localError by remember { mutableStateOf<String?>(null) }
 
-    AlertDialog(
+    VaultAlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("修改当前库主密钥") },
+        title = { Text("修改当前库主密钥", fontWeight = FontWeight.SemiBold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
@@ -896,6 +902,7 @@ private fun ChangeMasterPasswordDialog(
                     },
                     label = { Text("新主密钥（至少 4 位）") },
                     singleLine = true,
+                    shape = VaultDialogFieldShape,
                     visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -907,6 +914,7 @@ private fun ChangeMasterPasswordDialog(
                     },
                     label = { Text("确认新主密钥") },
                     singleLine = true,
+                    shape = VaultDialogFieldShape,
                     visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -920,7 +928,8 @@ private fun ChangeMasterPasswordDialog(
             }
         },
         confirmButton = {
-            TextButton(
+            VaultDialogConfirmButton(
+                text = "确认修改",
                 onClick = {
                     when {
                         newKey.length < 4 -> localError = "主密钥长度至少 4 位"
@@ -928,10 +937,10 @@ private fun ChangeMasterPasswordDialog(
                         else -> onConfirm(newKey.toCharArray())
                     }
                 }
-            ) { Text("确认修改") }
+            )
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
+            VaultDialogCancelButton(onClick = onDismiss)
         }
     )
 }

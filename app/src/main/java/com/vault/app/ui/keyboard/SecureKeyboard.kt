@@ -103,7 +103,8 @@ fun SecureKeyboard(
     val containerColor = MaterialTheme.colorScheme.surfaceVariant
     val keyBgColor = MaterialTheme.colorScheme.surface
     val specialKeyBgColor = MaterialTheme.colorScheme.secondaryContainer
-    val actionBlue = Color(0xFF1565C0)
+    val actionBgColor = MaterialTheme.colorScheme.primary
+    val actionContentColor = MaterialTheme.colorScheme.onPrimary
 
     Column(
         modifier = modifier
@@ -255,8 +256,8 @@ fun SecureKeyboard(
 
                     SpecialKeyButton(
                         weight = 2.1f,
-                        bgColor = actionBlue,
-                        contentColor = Color.White,
+                        bgColor = actionBgColor,
+                        contentColor = actionContentColor,
                         enabled = enabled,
                         onClick = { if (enabled) onConfirm() }
                     ) {
@@ -264,7 +265,7 @@ fun SecureKeyboard(
                             text = actionLabel,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = Color.White
+                            color = actionContentColor
                         )
                     }
                 }
@@ -365,8 +366,8 @@ fun SecureKeyboard(
                         Row(modifier = Modifier.fillMaxWidth()) {
                             SpecialKeyButton(
                                 weight = 1f,
-                                bgColor = actionBlue,
-                                contentColor = Color.White,
+                                bgColor = actionBgColor,
+                                contentColor = actionContentColor,
                                 enabled = enabled,
                                 onClick = { if (enabled) onConfirm() }
                             ) {
@@ -374,7 +375,7 @@ fun SecureKeyboard(
                                     text = actionLabel,
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = Color.White
+                                    color = actionContentColor
                                 )
                             }
                         }
@@ -453,8 +454,8 @@ fun SecureKeyboard(
                     )
                     SpecialKeyButton(
                         weight = 1.8f,
-                        bgColor = actionBlue,
-                        contentColor = Color.White,
+                        bgColor = actionBgColor,
+                        contentColor = actionContentColor,
                         enabled = enabled,
                         onClick = { if (enabled) onConfirm() }
                     ) {
@@ -462,7 +463,7 @@ fun SecureKeyboard(
                             text = actionLabel,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = Color.White
+                            color = actionContentColor
                         )
                     }
                 }

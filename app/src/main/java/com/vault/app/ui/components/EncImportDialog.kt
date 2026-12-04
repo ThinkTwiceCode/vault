@@ -6,19 +6,18 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
@@ -49,14 +48,14 @@ fun EncImportFlowDialog(
 
     val counts = mergeCounts
     if (counts == null) {
-        AlertDialog(
+        VaultAlertDialog(
             onDismissRequest = {
                 if (!isBusy) {
                     passwordInput = ""
                     onDismiss()
                 }
             },
-            title = { Text("输入加密库主密钥") },
+            title = { Text("输入加密库主密钥", fontWeight = FontWeight.SemiBold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
@@ -73,6 +72,7 @@ fun EncImportFlowDialog(
                         enabled = !isBusy,
                         label = { Text("主密钥") },
                         singleLine = true,
+                        shape = VaultDialogFieldShape,
                         visualTransformation = if (passwordVisible) {
                             VisualTransformation.None
                         } else {
@@ -98,7 +98,8 @@ fun EncImportFlowDialog(
                 }
             },
             confirmButton = {
-                TextButton(
+                VaultDialogConfirmButton(
+                    text = if (isBusy) "校验中…" else "验证并导入",
                     enabled = !isBusy,
                     onClick = {
                         if (passwordInput.isEmpty()) {
@@ -122,24 +123,20 @@ fun EncImportFlowDialog(
                             }
                         }
                     }
-                ) {
-                    Text(if (isBusy) "校验中…" else "验证并导入")
-                }
+                )
             },
             dismissButton = {
-                TextButton(
+                VaultDialogCancelButton(
                     enabled = !isBusy,
                     onClick = {
                         passwordInput = ""
                         onDismiss()
                     }
-                ) {
-                    Text("取消")
-                }
+                )
             }
         )
     } else {
-        AlertDialog(
+        VaultAlertDialog(
             onDismissRequest = {
                 if (!isBusy) {
                     onCancelMerge()
@@ -147,7 +144,7 @@ fun EncImportFlowDialog(
                     onDismiss()
                 }
             },
-            title = { Text("发现相同主密钥的密码库") },
+            title = { Text("发现相同主密钥的密码库", fontWeight = FontWeight.SemiBold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
@@ -164,7 +161,8 @@ fun EncImportFlowDialog(
                 }
             },
             confirmButton = {
-                TextButton(
+                VaultDialogConfirmButton(
+                    text = if (isBusy) "合并中…" else "是，执行合并",
                     enabled = !isBusy,
                     onClick = {
                         errorMessage = null
@@ -177,21 +175,18 @@ fun EncImportFlowDialog(
                             }
                         }
                     }
-                ) {
-                    Text(if (isBusy) "合并中…" else "是，执行合并")
-                }
+                )
             },
             dismissButton = {
-                TextButton(
+                VaultDialogCancelButton(
+                    text = "否，不处理",
                     enabled = !isBusy,
                     onClick = {
                         onCancelMerge()
                         mergeCounts = null
                         onDismiss()
                     }
-                ) {
-                    Text("否，不处理")
-                }
+                )
             }
         )
     }

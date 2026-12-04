@@ -23,7 +23,6 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -55,6 +54,10 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vault.app.data.YamlConverter
+import com.vault.app.ui.components.VaultAlertDialog
+import com.vault.app.ui.components.VaultDialogCancelButton
+import com.vault.app.ui.components.VaultDialogConfirmButton
+import com.vault.app.ui.components.VaultDialogFieldShape
 import kotlinx.coroutines.launch
 
 private const val YAML_TEMPLATE = """version: 2
@@ -360,9 +363,9 @@ private fun SetVaultPasswordDialog(
 
     val displayedError = externalError ?: localError
 
-    AlertDialog(
+    VaultAlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("设置新密码库主密钥") },
+        title = { Text("设置新密码库主密钥", fontWeight = FontWeight.SemiBold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (summary.isNotEmpty()) {
@@ -382,6 +385,7 @@ private fun SetVaultPasswordDialog(
                     enabled = !isBusy,
                     label = { Text("主密钥（至少 4 位）") },
                     singleLine = true,
+                    shape = VaultDialogFieldShape,
                     visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -395,6 +399,7 @@ private fun SetVaultPasswordDialog(
                     enabled = !isBusy,
                     label = { Text("确认主密钥") },
                     singleLine = true,
+                    shape = VaultDialogFieldShape,
                     visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -408,7 +413,8 @@ private fun SetVaultPasswordDialog(
             }
         },
         confirmButton = {
-            TextButton(
+            VaultDialogConfirmButton(
+                text = if (isBusy) "加密中…" else "创建并导入",
                 enabled = !isBusy,
                 onClick = {
                     when {
@@ -417,14 +423,10 @@ private fun SetVaultPasswordDialog(
                         else -> onConfirm(keyInput.toCharArray())
                     }
                 }
-            ) {
-                Text(if (isBusy) "加密中…" else "创建并导入")
-            }
+            )
         },
         dismissButton = {
-            TextButton(enabled = !isBusy, onClick = onDismiss) {
-                Text("取消")
-            }
+            VaultDialogCancelButton(enabled = !isBusy, onClick = onDismiss)
         }
     )
 }
