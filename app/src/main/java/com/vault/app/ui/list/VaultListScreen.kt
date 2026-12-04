@@ -53,7 +53,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -940,14 +939,14 @@ private fun ExpandedGroupOverlayPanel(
             shape = RoundedCornerShape(14.dp),
             tonalElevation = 0.dp,
             shadowElevation = 4.dp,
-            color = MaterialTheme.colorScheme.background,
+            color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(
-                1.dp,
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                0.5.dp,
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
             ),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 4.dp)
+                .padding(horizontal = 14.dp, vertical = 4.dp)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -963,44 +962,39 @@ private fun ExpandedGroupOverlayPanel(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    OutlinedTextField(
-                        value = groupSearchQuery,
-                        onValueChange = onGroupSearchQueryChange,
-                        placeholder = { Text("搜索群组 (${groups.size})…") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(10.dp),
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Filled.Search,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        },
-                        trailingIcon = {
-                            if (groupSearchQuery.isNotEmpty()) {
-                                IconButton(onClick = { onGroupSearchQueryChange("") }) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Clear,
-                                        contentDescription = "清空群组搜索"
-                                    )
-                                }
-                            }
-                        },
+                    CompactSearchBar(
+                        query = groupSearchQuery,
+                        onQueryChange = onGroupSearchQueryChange,
+                        placeholder = "搜索群组 (${groups.size})…",
                         modifier = Modifier.weight(1f)
                     )
 
-                    TextButton(
+                    Surface(
                         onClick = onCollapse,
-                        contentPadding = PaddingValues(horizontal = 8.dp)
+                        shape = RoundedCornerShape(15.dp),
+                        color = Color.Transparent
                     ) {
-                        Text("收起", maxLines = 1, softWrap = false)
-                        Icon(
-                            imageVector = Icons.Filled.ExpandLess,
-                            contentDescription = "收起全部群组",
-                            modifier = Modifier.size(18.dp)
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "收起",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                            Icon(
+                                imageVector = Icons.Filled.ExpandLess,
+                                contentDescription = "收起全部群组",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                     }
                 }
 
@@ -1019,22 +1013,22 @@ private fun ExpandedGroupOverlayPanel(
                             .verticalScroll(rememberScrollState())
                     ) {
                         FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             if (showAllChip) {
-                                FilterChip(
+                                OverlayGroupPill(
+                                    label = "全部 $totalItemCount",
                                     selected = selectedGroup == null && !hasMainSearchQuery,
-                                    onClick = { onSelectGroup(null) },
-                                    label = { Text("全部 ($totalItemCount)") }
+                                    onClick = { onSelectGroup(null) }
                                 )
                             }
                             filteredGroups.forEach { group ->
                                 val count = itemCounts[group] ?: 0
-                                FilterChip(
+                                OverlayGroupPill(
+                                    label = "$group $count",
                                     selected = selectedGroup == group && !hasMainSearchQuery,
-                                    onClick = { onSelectGroup(group) },
-                                    label = { Text("$group ($count)") }
+                                    onClick = { onSelectGroup(group) }
                                 )
                             }
                         }
@@ -1042,5 +1036,36 @@ private fun ExpandedGroupOverlayPanel(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun OverlayGroupPill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(15.dp),
+        color = if (selected) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+        }
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (selected) {
+                MaterialTheme.colorScheme.onPrimaryContainer
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+        )
     }
 }
