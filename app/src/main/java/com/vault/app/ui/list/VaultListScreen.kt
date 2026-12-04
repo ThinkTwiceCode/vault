@@ -35,6 +35,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
@@ -48,11 +49,17 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.EnhancedEncryption
+import androidx.compose.material.icons.outlined.FileOpen
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -75,6 +82,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
@@ -87,6 +95,10 @@ import com.vault.app.VaultUiState
 import com.vault.app.crypto.CryptoEngine
 import com.vault.app.data.PasswordItem
 import com.vault.app.ui.components.EncImportFlowDialog
+import com.vault.app.ui.components.VaultDropdownMenu
+import com.vault.app.ui.components.VaultMenuDivider
+import com.vault.app.ui.components.VaultMenuItem
+import com.vault.app.ui.components.VaultMenuSectionLabel
 import com.vault.app.util.ClipboardHelper
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -248,7 +260,16 @@ fun VaultListScreen(
                     Box {
                         IconButton(
                             onClick = { menuExpanded = true },
-                            modifier = Modifier.size(40.dp)
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (menuExpanded) {
+                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                                    } else {
+                                        Color.Transparent
+                                    }
+                                )
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.MoreVert,
@@ -256,65 +277,75 @@ fun VaultListScreen(
                                 modifier = Modifier.size(22.dp)
                             )
                         }
-                        DropdownMenu(
+                        VaultDropdownMenu(
                             expanded = menuExpanded,
                             onDismissRequest = { menuExpanded = false }
                         ) {
-                            DropdownMenuItem(
-                                text = { Text("群组管理") },
+                            VaultMenuItem(
+                                icon = Icons.Outlined.Folder,
+                                text = "群组管理",
                                 onClick = {
                                     menuExpanded = false
                                     groupOverlayExpanded = false
                                     onOpenGroupManagement()
                                 }
                             )
-                            HorizontalDivider()
-                            DropdownMenuItem(
-                                text = { Text("导出明文 YAML") },
+                            VaultMenuDivider()
+                            VaultMenuSectionLabel("备份与导入")
+                            VaultMenuItem(
+                                icon = Icons.Outlined.UploadFile,
+                                text = "导出明文 YAML",
                                 onClick = {
                                     menuExpanded = false
                                     onOpenYamlExport()
                                 }
                             )
-                            DropdownMenuItem(
-                                text = { Text("导出加密 .enc") },
+                            VaultMenuItem(
+                                icon = Icons.Outlined.EnhancedEncryption,
+                                text = "导出加密 .enc",
                                 onClick = {
                                     menuExpanded = false
                                     exportEncLauncher.launch("vault_backup_${LocalDate.now()}.enc")
                                 }
                             )
-                            HorizontalDivider()
-                            DropdownMenuItem(
-                                text = { Text("导入 .yaml 明文库") },
+                            VaultMenuItem(
+                                icon = Icons.Outlined.FileOpen,
+                                text = "导入 .yaml 明文库",
                                 onClick = {
                                     menuExpanded = false
                                     onOpenYamlImport()
                                 }
                             )
-                            DropdownMenuItem(
-                                text = { Text("导入 .enc 加密库") },
+                            VaultMenuItem(
+                                icon = Icons.Outlined.Shield,
+                                text = "导入 .enc 加密库",
                                 onClick = {
                                     menuExpanded = false
                                     importEncLauncher.launch(arrayOf("*/*"))
                                 }
                             )
-                            HorizontalDivider()
-                            DropdownMenuItem(
-                                text = { Text("修改当前库主密钥") },
+                            VaultMenuDivider()
+                            VaultMenuItem(
+                                icon = Icons.Outlined.Key,
+                                text = "修改当前库主密钥",
                                 onClick = {
                                     menuExpanded = false
                                     showChangePasswordDialog = true
                                 }
                             )
-                            DropdownMenuItem(
-                                text = { Text("版本功能说明 (v${uiState.appVersionName})") },
+                            VaultMenuItem(
+                                icon = Icons.Outlined.Info,
+                                text = "版本功能说明",
+                                trailingBadge = "v${uiState.appVersionName}",
                                 onClick = {
                                     menuExpanded = false
                                     onOpenReleaseNotes()
                                 }
                             )
-                            DropdownMenuItem(
-                                text = { Text("立即锁定") },
+                            VaultMenuItem(
+                                icon = Icons.Outlined.Lock,
+                                text = "立即锁定",
+                                isDestructive = true,
                                 onClick = {
                                     menuExpanded = false
                                     onLockNow()

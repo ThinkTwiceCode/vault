@@ -6,6 +6,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -28,12 +30,11 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.outlined.FileOpen
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -53,6 +54,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -64,6 +67,10 @@ import com.vault.app.EncImportOutcome
 import com.vault.app.VaultUiState
 import com.vault.app.crypto.CryptoEngine
 import com.vault.app.ui.components.EncImportFlowDialog
+import com.vault.app.ui.components.VaultDropdownMenu
+import com.vault.app.ui.components.VaultMenuDivider
+import com.vault.app.ui.components.VaultMenuItem
+import com.vault.app.ui.components.VaultMenuSectionLabel
 import com.vault.app.ui.keyboard.SecureKeyboard
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -260,15 +267,27 @@ fun UnlockScreen(
                     }
 
                     Box {
-                        IconButton(onClick = { menuExpanded = true }) {
+                        IconButton(
+                            onClick = { menuExpanded = true },
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(
+                                    if (menuExpanded) {
+                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                                    } else {
+                                        Color.Transparent
+                                    }
+                                )
+                        ) {
                             Icon(Icons.Filled.MoreVert, contentDescription = "更多操作")
                         }
-                        DropdownMenu(
+                        VaultDropdownMenu(
                             expanded = menuExpanded,
                             onDismissRequest = { menuExpanded = false }
                         ) {
-                            DropdownMenuItem(
-                                text = { Text("新建密码库") },
+                            VaultMenuItem(
+                                icon = Icons.Filled.Add,
+                                text = "新建密码库",
                                 onClick = {
                                     menuExpanded = false
                                     errorMessage = null
@@ -278,23 +297,29 @@ fun UnlockScreen(
                                     mode = UnlockMode.CREATE_VAULT
                                 }
                             )
-                            DropdownMenuItem(
-                                text = { Text("导入 .enc 加密库") },
+                            VaultMenuDivider()
+                            VaultMenuSectionLabel("导入密码库")
+                            VaultMenuItem(
+                                icon = Icons.Outlined.Shield,
+                                text = "导入 .enc 加密库",
                                 onClick = {
                                     menuExpanded = false
                                     importEncLauncher.launch(arrayOf("*/*"))
                                 }
                             )
-                            DropdownMenuItem(
-                                text = { Text("导入 .yaml 明文库") },
+                            VaultMenuItem(
+                                icon = Icons.Outlined.FileOpen,
+                                text = "导入 .yaml 明文库",
                                 onClick = {
                                     menuExpanded = false
                                     onOpenYamlImport()
                                 }
                             )
-                            HorizontalDivider()
-                            DropdownMenuItem(
-                                text = { Text("版本功能说明 (v${uiState.appVersionName})") },
+                            VaultMenuDivider()
+                            VaultMenuItem(
+                                icon = Icons.Outlined.Info,
+                                text = "版本功能说明",
+                                trailingBadge = "v${uiState.appVersionName}",
                                 onClick = {
                                     menuExpanded = false
                                     onOpenReleaseNotes()
