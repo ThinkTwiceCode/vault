@@ -29,12 +29,34 @@ data class AppVersionInfo(
  */
 object ReleaseNotes {
 
-    const val CURRENT_VERSION_NAME = "1.0.2"
+    const val CURRENT_VERSION_NAME = "1.0.3"
     private const val PREFS_NAME = "vault_app_prefs"
     private const val KEY_LAST_SEEN_VERSION_CODE = "last_seen_version_code"
     private const val KEY_LAST_SEEN_VERSION_NAME = "last_seen_version_name"
 
     val versions: List<ReleaseVersionEntry> = listOf(
+        ReleaseVersionEntry(
+            versionName = "1.0.3",
+            releaseDate = "2026-12-04",
+            summary = "全面重构列表页空间密度与视觉一致性：统一全页面背景色、顶栏搜索一体化、群组卡片整合及全新右上角菜单。",
+            sections = listOf(
+                ReleaseSection(
+                    title = "密码列表页紧凑化改版",
+                    items = listOf(
+                        "顶栏与搜索框合二为一为 40dp 胶囊搜索栏，右侧同行集成锁定与菜单入口，显著压缩固定头部占位。",
+                        "群组筛选栏改为轻量化胶囊标签，并将每个群组标题与下方子项无缝拼接为一体化圆角卡片，单屏可展示更多密码条目。"
+                    )
+                ),
+                ReleaseSection(
+                    title = "全应用视觉风格统一",
+                    items = listOf(
+                        "统一所有页面主体背景色与顶栏配色（浅色/深色模式同步），消除头身色差断层。",
+                        "群组快捷搜索浮层与群组管理页同步升级为 40dp 胶囊输入框、等高圆角添加按钮及细边框紧凑卡片。",
+                        "重构列表页与解锁页右上角下拉菜单，采用 14dp 圆角细边框浮层卡片、线性图标、分组标题与版本号胶囊徽章。"
+                    )
+                )
+            )
+        ),
         ReleaseVersionEntry(
             versionName = "1.0.2",
             releaseDate = "2026-12-03",
